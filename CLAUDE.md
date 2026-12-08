@@ -45,7 +45,7 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
 - **Detaily na mape (v2.9):** `ui/MapLayers.kt` – `MAP_LAYERS` (kategórie `cat="…"` témy MOTORIDER) a `AlteaMapTheme`
   (MOTORIDER + `XmlRenderThemeMenuCallback` vracia zapnuté kategórie). Popisy bez kategórie (miestne názvy,
   názvy lesov/vôd) dostanú pri načítaní vlastnú `x_…` kategóriu náhradou reťazcov v XML (téma je pevne 0.25.0;
-  pri aktualizácii Mapsforge skontrolovať, že sa náhrady stále nájdu). Výber v Prefs `mapLayers`, zmena sa
+  pri aktualizácii Mapsforge skontrolovať, že sa náhrady stále nájdu). UI je podstránka Nastavení (`MapLayersPage` v SettingsScreen). Výber v Prefs `mapLayers`, zmena sa
   aplikuje na existujúcej vrstve (`setXmlRenderTheme` + `purge`), mapa sa nevytvára nanovo. Obrysová mapa sa nemení.
 - `LocationListener.onStatusChanged` musí byť implementovaný (Android < 11 inak padá).
 - Kotlin: funkcia `setX()` koliduje so setterom property `x` (Platform declaration clash) – pomenúvať inak.

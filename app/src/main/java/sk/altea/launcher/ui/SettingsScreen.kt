@@ -44,7 +44,12 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +67,13 @@ import sk.altea.launcher.ui.theme.Palette
 
 @Composable
 fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImportMap: () -> Unit, onEnableBt: () -> Unit) {
+    // podstránka „Čo zobrazovať na mape“
+    var layersOpen by rememberSaveable { mutableStateOf(false) }
+    val leftScroll = rememberScrollState() // mimo podstránky, aby sa po návrate zachovalo posunutie
+    if (layersOpen) {
+        MapLayersPage(vm) { layersOpen = false }
+        return
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -80,7 +92,7 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             // ---------- vzhľad ----------
             GlassCard(Modifier.weight(1f).fillMaxHeight()) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                Column(Modifier.fillMaxSize().verticalScroll(leftScroll).padding(20.dp)) {
                     SectionLabel("Vzhľad")
                     Spacer(Modifier.height(14.dp))
                     Text("Farba zvýraznenia", fontSize = 17.sp)
@@ -191,8 +203,12 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                         fontSize = 13.sp, color = Palette.TextSecondary,
                     )
 
-                    Spacer(Modifier.height(16.dp))
-                    MapLayersPicker(vm)
+                    Spacer(Modifier.height(8.dp))
+                    ActionRow(
+                        Icons.Rounded.Layers,
+                        "Čo zobrazovať na mape",
+                        "Zapnuté ${MAP_LAYERS.count { it.id in vm.mapLayers }} z ${MAP_LAYERS.size} – reštaurácie, vrcholy, názvy…",
+                    ) { layersOpen = true }
                 }
             }
 
@@ -262,19 +278,44 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                             .padding(10.dp),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("Altea Launcher 2.9", fontSize = 12.sp, color = Palette.TextMuted)
+                    Text("Altea Launcher 2.9.1", fontSize = 12.sp, color = Palette.TextMuted)
                 }
             }
         }
     }
 }
 
-/** Nastavenia → Offline mapa: zaškrtávacie políčka, čo sa má na hlavnej mape zobrazovať. */
+/** Podstránka nastavení: zaškrtávacie políčka, čo sa má na hlavnej mape zobrazovať. */
+@Composable
+private fun MapLayersPage(vm: LauncherViewModel, onBack: () -> Unit) {
+    BackHandler(onBack = onBack) // tlačidlo Späť zavrie iba podstránku
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Palette.Bg0.copy(alpha = 0.98f))
+            .blockTouches()
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Späť")
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("Čo zobrazovať na mape", fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(14.dp))
+        GlassCard(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                MapLayersPicker(vm)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MapLayersPicker(vm: LauncherViewModel) {
     val accent = MaterialTheme.colorScheme.primary
-    Text("Čo zobrazovať na mape", fontSize = 17.sp)
     Text(
         "Cesty, obce, mestá a názvy ulíc sú vždy. Menej detailov = prehľadnejšia mapa a rýchlejšie kreslenie.",
         fontSize = 13.sp, color = Palette.TextSecondary,
