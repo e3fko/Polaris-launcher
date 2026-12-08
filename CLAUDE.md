@@ -42,6 +42,11 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   2. `MapOwner` (VM) + `LaunchedEffect` v `LauncherRoot`: stará mapa sa zničí, 500 ms pauza (NONE), až potom
      vznikne nová – nikdy nebežia dve mapy naraz (ani počas fade-outu spánku).
   Tile cache je iba `InMemoryTileCache` (žiadna disková úroveň).
+- **Detaily na mape (v2.9):** `ui/MapLayers.kt` – `MAP_LAYERS` (kategórie `cat="…"` témy MOTORIDER) a `AlteaMapTheme`
+  (MOTORIDER + `XmlRenderThemeMenuCallback` vracia zapnuté kategórie). Popisy bez kategórie (miestne názvy,
+  názvy lesov/vôd) dostanú pri načítaní vlastnú `x_…` kategóriu náhradou reťazcov v XML (téma je pevne 0.25.0;
+  pri aktualizácii Mapsforge skontrolovať, že sa náhrady stále nájdu). Výber v Prefs `mapLayers`, zmena sa
+  aplikuje na existujúcej vrstve (`setXmlRenderTheme` + `purge`), mapa sa nevytvára nanovo. Obrysová mapa sa nemení.
 - `LocationListener.onStatusChanged` musí byť implementovaný (Android < 11 inak padá).
 - Kotlin: funkcia `setX()` koliduje so setterom property `x` (Platform declaration clash) – pomenúvať inak.
 - GPS beží aj keď je launcher na pozadí (palubný počítač), MediaSession sa zastaví v onStop.

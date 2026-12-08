@@ -52,6 +52,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("mapMode", 0)
         set(v) = sp.edit().putInt("mapMode", v).apply()
 
+    /** Zapnuté vrstvy detailov mapy (id z MAP_LAYERS); null = ešte nenastavené -> predvolené. */
+    var mapLayers: Set<String>?
+        get() = sp.getStringSet("mapLayers", null)?.toSet()
+        set(v) = sp.edit().putStringSet("mapLayers", v).apply()
+
     // ---------- Android Auto ----------
     var aaApp: String?
         get() = sp.getString("aaApp", null)

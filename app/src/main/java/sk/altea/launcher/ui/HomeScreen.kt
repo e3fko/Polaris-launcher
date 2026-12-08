@@ -241,6 +241,7 @@ private fun MapCard(vm: LauncherViewModel, gps: GpsState, hasFix: Boolean, onImp
                         onUserMove = vm::onMapUserMove,
                         onZoomChanged = vm::onMapZoomChanged,
                         modifier = Modifier.fillMaxSize(),
+                        layers = vm.mapLayers,
                     )
                 }
                 // po 15 s bez dotyku sa mapa vráti na polohu

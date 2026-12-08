@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -188,6 +190,9 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                         "Automaticky = tmavá od západu do východu slnka podľa tvojej polohy (funguje offline).",
                         fontSize = 13.sp, color = Palette.TextSecondary,
                     )
+
+                    Spacer(Modifier.height(16.dp))
+                    MapLayersPicker(vm)
                 }
             }
 
@@ -257,7 +262,70 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                             .padding(10.dp),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("Altea Launcher 2.7", fontSize = 12.sp, color = Palette.TextMuted)
+                    Text("Altea Launcher 2.9", fontSize = 12.sp, color = Palette.TextMuted)
+                }
+            }
+        }
+    }
+}
+
+/** Nastavenia → Offline mapa: zaškrtávacie políčka, čo sa má na hlavnej mape zobrazovať. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MapLayersPicker(vm: LauncherViewModel) {
+    val accent = MaterialTheme.colorScheme.primary
+    Text("Čo zobrazovať na mape", fontSize = 17.sp)
+    Text(
+        "Cesty, obce, mestá a názvy ulíc sú vždy. Menej detailov = prehľadnejšia mapa a rýchlejšie kreslenie.",
+        fontSize = 13.sp, color = Palette.TextSecondary,
+    )
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            "Len podstatné" to DEFAULT_MAP_LAYERS,
+            "Všetko" to MAP_LAYERS.map { it.id }.toSet(),
+            "Nič" to emptySet(),
+        ).forEach { (label, set) ->
+            val sel = vm.mapLayers == set
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (sel) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.07f))
+                    .clickable { vm.chooseMapLayers(set) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) { Text(label, fontSize = 14.sp) }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MAP_LAYERS.forEach { layer ->
+            val on = layer.id in vm.mapLayers
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (on) accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f))
+                    .border(1.dp, if (on) accent else Palette.CardBorder, RoundedCornerShape(14.dp))
+                    .clickable { vm.toggleMapLayer(layer.id) }
+                    .padding(start = 10.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(22.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (on) accent else Color.Transparent)
+                        .border(2.dp, if (on) accent else Palette.TextMuted, RoundedCornerShape(6.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (on) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(layer.label, fontSize = 15.sp)
+                    if (layer.hint.isNotBlank()) Text(layer.hint, fontSize = 12.sp, color = Palette.TextSecondary)
                 }
             }
         }

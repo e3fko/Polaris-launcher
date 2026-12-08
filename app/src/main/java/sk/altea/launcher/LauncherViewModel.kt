@@ -31,6 +31,7 @@ import sk.altea.launcher.data.AppRepository
 import sk.altea.launcher.data.Prefs
 import sk.altea.launcher.location.SpeedRepository
 import sk.altea.launcher.media.MediaRepository
+import sk.altea.launcher.ui.DEFAULT_MAP_LAYERS
 import sk.altea.launcher.ui.theme.Accents
 import java.io.File
 
@@ -380,6 +381,19 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun reset0100() {
         speed.reset0100()
         toast("Časy 0–100 vymazané")
+    }
+
+    // ---------- detaily na mape ----------
+
+    /** Zapnuté vrstvy detailov hlavnej mapy (id z [sk.altea.launcher.ui.MAP_LAYERS]). */
+    var mapLayers by mutableStateOf(prefs.mapLayers ?: DEFAULT_MAP_LAYERS)
+        private set
+
+    fun toggleMapLayer(id: String) = chooseMapLayers(if (id in mapLayers) mapLayers - id else mapLayers + id)
+
+    fun chooseMapLayers(v: Set<String>) {
+        mapLayers = v
+        prefs.mapLayers = v
     }
 
     // ---------- deň / noc ----------

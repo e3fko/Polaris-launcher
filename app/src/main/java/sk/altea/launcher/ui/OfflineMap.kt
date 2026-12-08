@@ -37,7 +37,6 @@ import org.mapsforge.map.layer.renderer.TileRendererLayer
 import org.mapsforge.map.model.common.Observer
 import org.mapsforge.map.reader.MapFile
 import org.mapsforge.map.rendertheme.ExternalRenderTheme
-import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
 import sk.altea.launcher.ui.theme.Palette
 import java.io.File
 import kotlin.math.roundToInt
@@ -48,6 +47,9 @@ private class MapHolder(
     val store: MapFile,
     val marker: Marker,
     val markerBitmaps: HashMap<Int, org.mapsforge.core.graphics.Bitmap>,
+    val layer: TileRendererLayer,
+    /** Aktuálne vykreslené vrstvy detailov (iba hlavná mapa; null = obrysová mapa). */
+    var layers: Set<String>?,
 )
 
 /**
@@ -70,6 +72,7 @@ fun OfflineMap(
     onZoomChanged: (Int) -> Unit,
     modifier: Modifier = Modifier,
     outline: Boolean = false,
+    layers: Set<String> = DEFAULT_MAP_LAYERS,
 ) {
     val context = LocalContext.current
     val currentOnUserMove by rememberUpdatedState(onUserMove)
@@ -78,7 +81,7 @@ fun OfflineMap(
     val result = remember(file, outline) {
         runCatching {
             createHolder(
-                context, file, outline,
+                context, file, outline, layers,
                 onUserMove = { currentOnUserMove() },
                 onZoom = { currentOnZoom(it) },
             )
@@ -127,6 +130,14 @@ fun OfflineMap(
                 holder.marker.requestRedraw()
             }
             if (v.model.mapViewPosition.zoomLevel.toInt() != zoom) v.setZoomLevel(zoom.toByte())
+            // zmena „Čo zobrazovať na mape“ -> nová téma na tej istej vrstve, staré dlaždice preč
+            if (holder.layers != null && holder.layers != layers) {
+                holder.layers = layers
+                holder.layer.renderThemeFuture?.decrementRefCount()
+                holder.layer.setXmlRenderTheme(AlteaMapTheme(layers))
+                holder.cache.purge()
+                holder.layer.requestRedraw()
+            }
             applyDarkFilter(v, dark)
         },
     )
@@ -137,6 +148,7 @@ private fun createHolder(
     context: Context,
     file: File,
     outline: Boolean,
+    layers: Set<String>,
     onUserMove: () -> Unit,
     onZoom: (Int) -> Unit,
 ): MapHolder {
@@ -177,7 +189,7 @@ private fun createHolder(
         context.assets.open("outline_theme.xml").use { input -> themeFile.outputStream().use { input.copyTo(it) } }
         layer.setXmlRenderTheme(ExternalRenderTheme(themeFile))
     } else {
-        layer.setXmlRenderTheme(MapsforgeThemes.MOTORIDER) // téma pre jazdu autom
+        layer.setXmlRenderTheme(AlteaMapTheme(layers)) // téma pre jazdu autom (MOTORIDER) so zvolenými detailmi
     }
     view.layerManager.layers.add(layer)
 
@@ -211,7 +223,7 @@ private fun createHolder(
         }
     })
 
-    return MapHolder(view, cache, store, marker, bitmaps)
+    return MapHolder(view, cache, store, marker, bitmaps, layer, if (outline) null else layers)
 }
 
 /** Modrý kruh s bielou šípkou otočenou podľa smeru jazdy. */
