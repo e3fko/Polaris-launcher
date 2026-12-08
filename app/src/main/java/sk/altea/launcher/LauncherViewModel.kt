@@ -1,0 +1,588 @@
+package sk.altea.launcher
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.mapsforge.map.reader.MapFile
+import sk.altea.launcher.data.AppInfo
+import sk.altea.launcher.data.CarDataRepository
+import sk.altea.launcher.data.FuelEntry
+import sk.altea.launcher.data.Reminder
+import sk.altea.launcher.data.SunCalc
+import sk.altea.launcher.data.TripRecord
+import sk.altea.launcher.data.AppRepository
+import sk.altea.launcher.data.Prefs
+import sk.altea.launcher.location.SpeedRepository
+import sk.altea.launcher.media.MediaRepository
+import sk.altea.launcher.ui.theme.Accents
+import java.io.File
+
+enum class Screen { HOME, APPS, SETTINGS, TRIP, SLEEP, CAR }
+
+/**
+ * Ktorá mapa smie práve existovať. Hlavná (farebná) a spánková (obrysová) mapa nikdy nebežia naraz –
+ * medzi nimi je vždy krátka pauza [MapOwner.NONE], kým sa stará mapa zničí a dobehnú jej vykresľovacie vlákna.
+ */
+enum class MapOwner { NONE, MAIN, SLEEP }
+
+/** Bočný panel: 0 Navigácia, 1 Hudba, 2 Telefón, 3 obľúbená aplikácia. */
+const val DOCK_SIZE = 4
+
+/** Špeciálny „slot“ pre výber aplikácie Android Auto v dialógu. */
+const val AA_SLOT = 99
+val DOCK_FUNCTION_LABELS = listOf("Navigácia", "Hudba", "Telefón")
+
+class LauncherViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val ctx: Application get() = getApplication()
+    private val prefs = Prefs(app)
+
+    val media = MediaRepository(app)
+    val speed = SpeedRepository(app)
+    val car = CarDataRepository(app)
+
+    var apps by mutableStateOf<List<AppInfo>>(emptyList())
+        private set
+    var screen by mutableStateOf(Screen.HOME)
+    var pickerSlot by mutableStateOf<Int?>(null)
+
+    var accentIndex by mutableIntStateOf(prefs.accentIndex.coerceIn(0, Accents.lastIndex))
+        private set
+    var use24h by mutableStateOf(prefs.use24h)
+        private set
+    var showSeconds by mutableStateOf(prefs.showSeconds)
+        private set
+    var fullscreen by mutableStateOf(prefs.fullscreen)
+        private set
+    var carName by mutableStateOf(prefs.carName)
+        private set
+    var mediaAccess by mutableStateOf(false)
+        private set
+    var locationGranted by mutableStateOf(false)
+        private set
+
+    // ---------- offline mapa ----------
+    /** Mapový súbor je skopírovaný do interného úložiska launchera. */
+    val mapFile: File get() = File(ctx.filesDir, "maps/current.map")
+    var mapAvailable by mutableStateOf(File(app.filesDir, "maps/current.map").exists())
+        private set
+    var mapVersion by mutableIntStateOf(0)
+        private set
+    /** Riadi LauncherRoot pri prechode do/zo spánku (pozri [MapOwner]). */
+    var mapOwner by mutableStateOf(MapOwner.MAIN)
+    var mapName by mutableStateOf(prefs.mapName)
+        private set
+    var mapImporting by mutableStateOf(false)
+        private set
+    var mapImportProgress by mutableFloatStateOf(0f)
+        private set
+    var mapZoom by mutableIntStateOf(prefs.mapZoom.coerceIn(MIN_ZOOM, MAX_ZOOM))
+        private set
+    var darkMap by mutableStateOf(prefs.darkMap)
+        private set
+
+    /** true = mapa sleduje polohu z GPS; posun prstom ju vypne, po 15 s sa zapne sama. */
+    var mapFollow by mutableStateOf(true)
+        private set
+    var mapTouchCount by mutableIntStateOf(0)
+        private set
+
+    // ---------- spánková obrazovka ----------
+    var sleepMinutes by mutableIntStateOf(prefs.sleepMinutes)
+        private set
+    /** Mení sa pri každom dotyku – reštartuje odpočet do spánku. */
+    var activityTick by mutableIntStateOf(0)
+        private set
+
+    // ---------- mapa deň / noc ----------
+    var mapMode by mutableIntStateOf(prefs.mapMode)
+        private set
+
+    // ---------- Android Auto ----------
+    var aaApp by mutableStateOf(prefs.aaApp)
+        private set
+    var aaOnUsb by mutableStateOf(prefs.aaOnUsb)
+        private set
+    var aaOnBt by mutableStateOf(prefs.aaOnBt)
+        private set
+    var aaReturnHome by mutableStateOf(prefs.aaReturnHome)
+        private set
+    private var aaJob: Job? = null
+
+    // ---------- obrazovka Auto ----------
+    var carTab by mutableIntStateOf(0)
+
+    /** Text posledného pádu (null = nebol). */
+    var lastCrash by mutableStateOf(CrashLog.read(app))
+        private set
+
+    val dock = mutableStateListOf<String?>().apply { repeat(DOCK_SIZE) { add(prefs.getDock(it)) } }
+
+    val accentColor: Color get() = Accents[accentIndex].color
+
+    init {
+        refreshApps()
+        // ukončená jazda -> kniha jázd
+        speed.onTripFinished = { t, end, lat, lon ->
+            car.addTrip(
+                TripRecord(t.startWall, end, t.distanceM, t.movingMs, t.maxKmh, t.startLat, t.startLon, lat, lon)
+            )
+        }
+    }
+
+    // ---------- životný cyklus ----------
+
+    fun onStart() {
+        onUserActivity()
+        mediaAccess = media.hasAccess()
+        media.start()
+        onLocationPermissionChanged()
+    }
+
+    /** GPS beží ďalej aj keď je otvorená iná aplikácia (kvôli palubnému počítaču). */
+    fun onStop() {
+        media.stop()
+    }
+
+    fun onLocationPermissionChanged() {
+        locationGranted = speed.hasPermission()
+        speed.start()
+    }
+
+    override fun onCleared() {
+        media.stop()
+        speed.stop()
+    }
+
+    // ---------- aplikácie ----------
+
+    fun refreshApps() {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { AppRepository.load(ctx) }
+            apps = list
+            applyDefaultsOnce()
+        }
+    }
+
+    private fun applyDefaultsOnce() {
+        if (prefs.defaultsApplied || apps.isEmpty()) return
+        for (i in 0 until DOCK_SIZE) {
+            if (dock[i] == null) AppRepository.defaultFor(ctx, i, apps)?.let { setDock(i, it.key) }
+        }
+        prefs.defaultsApplied = true
+    }
+
+    fun appFor(slot: Int): AppInfo? {
+        val key = dock.getOrNull(slot) ?: return null
+        return apps.firstOrNull { it.key == key }
+            ?: apps.firstOrNull { it.packageName == key.substringBefore('/') }
+    }
+
+    fun slotName(slot: Int): String = DOCK_FUNCTION_LABELS.getOrNull(slot) ?: "Obľúbená aplikácia"
+
+    fun setDock(slot: Int, key: String?) {
+        dock[slot] = key
+        prefs.setDock(slot, key)
+    }
+
+    fun resetDock() {
+        for (i in 0 until DOCK_SIZE) setDock(i, null)
+        prefs.defaultsApplied = false
+        applyDefaultsOnce()
+        toast("Panel obnovený")
+    }
+
+    fun launchSlot(slot: Int) {
+        val app = appFor(slot)
+        if (app == null) {
+            pickerSlot = slot
+        } else {
+            launch(app)
+        }
+    }
+
+    fun launch(app: AppInfo) {
+        if (!AppRepository.launch(ctx, app)) toast("Aplikáciu sa nepodarilo spustiť")
+        screen = Screen.HOME
+    }
+
+    fun openMusic() {
+        if (!media.openPlayer()) launchSlot(1)
+    }
+
+    fun onUserActivity() {
+        activityTick++
+    }
+
+    fun goSleep() {
+        pickerSlot = null
+        screen = Screen.SLEEP
+    }
+
+    fun wake() {
+        screen = Screen.HOME
+        onUserActivity()
+    }
+
+    fun updateSleepMinutes(v: Int) {
+        sleepMinutes = v
+        prefs.sleepMinutes = v
+        onUserActivity()
+    }
+
+    fun dismissCrash() {
+        CrashLog.clear(ctx)
+        lastCrash = null
+    }
+
+    fun copyCrash() {
+        val text = lastCrash ?: return
+        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Altea Launcher chyba", text))
+        toast("Skopírované – vlož to do chatu")
+    }
+
+    fun goHome() {
+        screen = Screen.HOME
+        pickerSlot = null
+    }
+
+    // ---------- offline mapa ----------
+
+    fun zoomIn() = setZoom(mapZoom + 1)
+    fun zoomOut() = setZoom(mapZoom - 1)
+
+    fun onMapUserMove() {
+        mapFollow = false
+        mapTouchCount++
+    }
+
+    fun recenterMap() {
+        mapFollow = true
+    }
+
+    /** Zoom zmenený gestom priamo na mape. */
+    fun onMapZoomChanged(z: Int) {
+        if (z != mapZoom) setZoom(z)
+    }
+
+    private fun setZoom(z: Int) {
+        mapZoom = z.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        prefs.mapZoom = mapZoom
+    }
+
+    fun updateDarkMap(v: Boolean) {
+        darkMap = v
+        prefs.darkMap = v
+    }
+
+    /** Skopíruje vybraný .map súbor (USB kľúč, Stiahnuté…) do launchera a overí ho. */
+    fun importMap(uri: Uri) {
+        if (mapImporting) return
+        viewModelScope.launch {
+            mapImporting = true
+            mapImportProgress = 0f
+            val result = withContext(Dispatchers.IO) { copyMap(uri) }
+            mapImporting = false
+            if (result == null) {
+                mapAvailable = true
+                mapVersion++
+                toast("Mapa nahratá")
+            } else {
+                toast(result)
+            }
+        }
+    }
+
+    /** @return null pri úspechu, inak text chyby */
+    private fun copyMap(uri: Uri): String? {
+        val dir = File(ctx.filesDir, "maps").apply { mkdirs() }
+        val tmp = File(dir, "import.tmp")
+        var name = "mapa.map"
+        var total = -1L
+        try {
+            ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val si = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (ni >= 0) name = c.getString(ni) ?: name
+                    if (si >= 0 && !c.isNull(si)) total = c.getLong(si)
+                }
+            }
+            val input = ctx.contentResolver.openInputStream(uri) ?: return "Súbor sa nedá otvoriť"
+            input.use { inp ->
+                tmp.outputStream().use { out ->
+                    val buf = ByteArray(1 shl 16)
+                    var copied = 0L
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        copied += n
+                        if (total > 0) mapImportProgress = (copied.toFloat() / total).coerceIn(0f, 1f)
+                    }
+                }
+            }
+            // overenie, že je to platná mapa Mapsforge
+            try {
+                MapFile(tmp).close()
+            } catch (e: Exception) {
+                tmp.delete()
+                return "Toto nie je mapa Mapsforge (.map)"
+            }
+            mapFile.delete()
+            if (!tmp.renameTo(mapFile)) return "Mapu sa nepodarilo uložiť"
+            prefs.mapName = name
+            mapName = name
+            return null
+        } catch (e: Exception) {
+            tmp.delete()
+            return "Chyba pri nahrávaní: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    fun deleteMap() {
+        mapFile.delete()
+        mapAvailable = false
+        mapVersion++
+        prefs.mapName = ""
+        mapName = ""
+        toast("Mapa odstránená")
+    }
+
+    fun resetTrip() {
+        speed.resetTrip()
+        toast("Nová jazda – palubný počítač vynulovaný")
+    }
+
+    fun resetRefuel() {
+        speed.resetRefuel()
+        toast("Počítadlo od tankovania vynulované")
+    }
+
+    fun reset0100() {
+        speed.reset0100()
+        toast("Časy 0–100 vymazané")
+    }
+
+    // ---------- deň / noc ----------
+
+    fun updateMapMode(v: Int) {
+        mapMode = v
+        prefs.mapMode = v
+    }
+
+    /** Tmavá mapa? Pri automatike podľa východu/západu slnka v mieste, kde si (inak stred SR). */
+    fun isMapDark(nowMs: Long, lat: Double?, lon: Double?): Boolean = when (mapMode) {
+        1 -> false
+        2 -> true
+        else -> SunCalc.isNight(nowMs, lat ?: 48.7, lon ?: 19.7)
+    }
+
+    // ---------- tankovanie a pripomienky ----------
+
+    fun addFuel(liters: Double, price: Double, km: Double, full: Boolean) {
+        car.addFuel(FuelEntry(System.currentTimeMillis(), System.currentTimeMillis(), liters, price, km, full))
+        speed.resetRefuel()
+        toast("Tankovanie uložené")
+    }
+
+    fun deleteFuel(e: FuelEntry) {
+        car.deleteFuel(e.id)
+        toast("Tankovanie zmazané")
+    }
+
+    fun totalKm(): Double = speed.trip.value.totalM / 1000.0
+
+    fun saveReminder(r: Reminder) {
+        car.upsertReminder(r)
+        toast("Pripomienka uložená")
+    }
+
+    fun completeReminder(r: Reminder) {
+        car.completeReminder(r, totalKm())
+        toast(if (r.repeatMonths > 0 || r.repeatKm > 0) "Hotovo – ďalší termín nastavený" else "Pripomienka splnená")
+    }
+
+    fun deleteReminder(r: Reminder) {
+        car.deleteReminder(r.id)
+    }
+
+    fun openCar(tab: Int) {
+        carTab = tab
+        screen = Screen.CAR
+    }
+
+    /** Kniha jázd ako CSV (otvoríš v Exceli). Oddeľovač ; kvôli slovenskému Excelu. */
+    fun exportTrips(uri: Uri) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val df = java.text.SimpleDateFormat("d.M.yyyy", java.util.Locale.forLanguageTag("sk-SK"))
+                    val tf = java.text.SimpleDateFormat("HH:mm", java.util.Locale.forLanguageTag("sk-SK"))
+                    fun n(v: Double, d: Int) = String.format(java.util.Locale.forLanguageTag("sk-SK"), "%.${d}f", v)
+                    fun gps(lat: Double?, lon: Double?) =
+                        if (lat != null && lon != null) String.format(java.util.Locale.US, "%.5f %.5f", lat, lon) else ""
+                    val sb = StringBuilder("\uFEFF")
+                    sb.append("Dátum;Začiatok;Koniec;Km;Čas jazdy (min);Priemer km/h;Max km/h;Štart GPS;Cieľ GPS\n")
+                    car.trips.value.reversed().forEach { t ->
+                        sb.append(df.format(java.util.Date(t.startMs))).append(';')
+                            .append(tf.format(java.util.Date(t.startMs))).append(';')
+                            .append(tf.format(java.util.Date(t.endMs))).append(';')
+                            .append(n(t.distanceM / 1000.0, 1)).append(';')
+                            .append(t.movingMs / 60_000L).append(';')
+                            .append(n(t.avgKmh, 0)).append(';')
+                            .append(n(t.maxKmh.toDouble(), 0)).append(';')
+                            .append(gps(t.startLat, t.startLon)).append(';')
+                            .append(gps(t.endLat, t.endLon)).append('\n')
+                    }
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(sb.toString().toByteArray(Charsets.UTF_8)) }
+                        ?: error("no stream")
+                }.isSuccess
+            }
+            toast(if (ok) "Kniha jázd uložená" else "Export sa nepodaril")
+        }
+    }
+
+    fun clearTrips() {
+        car.clearTrips()
+        toast("História jázd vymazaná")
+    }
+
+    // ---------- Android Auto ----------
+
+    fun aaAppInfo(): AppInfo? {
+        val key = aaApp ?: return null
+        return apps.firstOrNull { it.key == key } ?: apps.firstOrNull { it.packageName == key.substringBefore('/') }
+    }
+
+    fun chooseAaApp(key: String?) {
+        aaApp = key
+        prefs.aaApp = key
+    }
+
+    fun updateAaOnUsb(v: Boolean) {
+        aaOnUsb = v
+        prefs.aaOnUsb = v
+    }
+
+    fun updateAaOnBt(v: Boolean) {
+        aaOnBt = v
+        prefs.aaOnBt = v
+    }
+
+    fun updateAaReturnHome(v: Boolean) {
+        aaReturnHome = v
+        prefs.aaReturnHome = v
+    }
+
+    /** Mobil pripojený -> po 2,5 s spusti Android Auto aplikáciu rádia. */
+    fun onPhoneConnected() {
+        val app = aaAppInfo() ?: return
+        aaJob?.cancel()
+        aaJob = viewModelScope.launch {
+            delay(2500)
+            if (!AppRepository.launch(ctx, app)) toast("Android Auto sa nepodarilo spustiť")
+        }
+    }
+
+    /** Mobil odpojený -> späť na launcher. */
+    fun onPhoneDisconnected() {
+        aaJob?.cancel()
+        if (!aaReturnHome || aaApp == null) return
+        runCatching {
+            ctx.startActivity(
+                Intent(ctx, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            )
+        }
+    }
+
+    fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(ctx)
+
+    fun openOverlayPermission() = startSafe(
+        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)),
+        "Rádio nemá túto obrazovku",
+    )
+
+    // ---------- nastavenia ----------
+
+    fun selectAccent(i: Int) {
+        accentIndex = i
+        prefs.accentIndex = i
+    }
+
+    fun updateUse24h(v: Boolean) {
+        use24h = v
+        prefs.use24h = v
+    }
+
+    fun updateShowSeconds(v: Boolean) {
+        showSeconds = v
+        prefs.showSeconds = v
+    }
+
+    fun updateFullscreen(v: Boolean) {
+        fullscreen = v
+        prefs.fullscreen = v
+    }
+
+    fun updateCarName(v: String) {
+        val name = v.take(24)
+        carName = name
+        prefs.carName = name
+    }
+
+    // ---------- systémové obrazovky ----------
+
+    fun openNotificationAccess() =
+        startSafe(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), "Rádio nemá túto obrazovku – použi ADB príkaz z README")
+
+    fun openHomeSettings() {
+        if (!startSafe(Intent(Settings.ACTION_HOME_SETTINGS), null)) {
+            startSafe(Intent(Settings.ACTION_SETTINGS), "Nastavenia sa nepodarilo otvoriť")
+        }
+    }
+
+    fun openSystemSettings() = startSafe(Intent(Settings.ACTION_SETTINGS), "Nastavenia sa nepodarilo otvoriť")
+
+    fun openLocationSettings() =
+        startSafe(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS), "Nastavenia polohy sa nepodarilo otvoriť")
+
+    fun openAppInfo(app: AppInfo) = startSafe(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null)),
+        "Detail aplikácie sa nepodarilo otvoriť",
+    )
+
+    private fun startSafe(intent: Intent, errorMessage: String?): Boolean = try {
+        ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (e: Exception) {
+        errorMessage?.let { toast(it) }
+        false
+    }
+
+    fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+
+    companion object {
+        const val MIN_ZOOM = 10
+        const val MAX_ZOOM = 19
+    }
+}

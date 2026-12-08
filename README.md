@@ -1,0 +1,88 @@
+# Altea Launcher
+
+Moderný tmavý launcher pre Android rádio (Seat Altea, 9" čínske rádiá FYT / MTCD / Android 7–14).
+Optimalizovaný na šírku – 1024×600 aj 1280×720.
+
+## Čo vie
+
+| Časť | Funkcia |
+|---|---|
+| Bočný panel | hodiny, Navigácia, Hudba, Telefón, obľúbená aplikácia, Aplikácie, Nastavenia – **podrž ikonu = zmena aplikácie** |
+| Offline mapa | Mapsforge mapa s polohou z GPS, tmavý režim, zoom – **bez internetu a bez SIM**; ťuknutie otvorí navigáciu |
+| Pokyny navigácie | „↱ 300 m Hlavná“ prečítané z upozornení Google Máp / Mapy.com / Waze / OsmAnd |
+| Hudba | čo práve hrá (Spotify, YouTube Music, rádio, BT audio…), obal albumu, priebeh, ◀◀ ▶/❚❚ ▶▶ |
+| Auto → Tankovanie | kniha tankovania, reálna spotreba l/100 km (plná–plná), cena za km, náklady za mesiac |
+| Auto → Pripomienky | STK, EK, PZP, diaľničná známka (dátum), olej, rozvody (km) – upozornenie na domovskej obrazovke |
+| Auto → História jázd | každá jazda sa uloží, export knihy jázd do CSV (Excel) |
+| Deň / noc | mapa sa sama prepne na tmavú po západe slnka (výpočet z GPS, offline) |
+| Android Auto | po pripojení mobilu (USB / Bluetooth) sa sama spustí AA aplikácia rádia, po odpojení späť na launcher |
+| Palubný počítač | trasa, čas jazdy, priemer, max, nadmorská výška, smer – z GPS; podržaním vynuluješ |
+| Aplikácie | mriežka všetkých aplikácií s vyhľadávaním, podržanie = detail aplikácie |
+| Nastavenia | 6 farieb zvýraznenia, názov auta, celá obrazovka, povolenia |
+
+Tlačidlo **Späť** launcher nikdy nezavrie, tlačidlo **Domov** zavrie zásuvku / nastavenia.
+
+## 1. Zostavenie APK
+
+### Možnosť A – Android Studio (odporúčané)
+1. Nainštaluj Android Studio (Ladybug 2024.2 alebo novšie).
+2. **File → Open** → vyber priečinok `AlteaLauncher`.
+3. Počkaj na Gradle Sync (prvýkrát stiahne závislosti, chvíľu to trvá).
+4. **Build → Build App Bundle(s) / APK(s) → Build APK(s)**.
+5. APK nájdeš v `app/build/outputs/apk/debug/app-debug.apk`.
+
+### Možnosť B – GitHub (bez inštalácie čohokoľvek)
+1. Nahraj priečinok do nového GitHub repozitára.
+2. Záložka **Actions** → workflow *Build APK* sa spustí sám.
+3. Po dobehnutí stiahni artefakt **AlteaLauncher-apk**.
+
+## 2. Inštalácia do rádia
+1. Skopíruj APK na USB kľúč → v rádiu otvor cez správcu súborov → Inštalovať
+   (povoľ inštaláciu z neznámych zdrojov).
+2. Stlač **Domov** → vyber **Altea Launcher** → **Vždy**.
+   Na FYT rádiách: *Nastavenia → Továrenské/Systém → Predvolený launcher* (heslo býva `3368`, `8888` alebo `1617`).
+   Alebo v launcheri: Nastavenia → *Predvolený launcher*.
+3. Pri prvom spustení povoľ **polohu** (rýchlomer).
+4. V karte hudby klepni **Povoliť** → zapni *Altea Launcher* v *Prístupe k upozorneniam*.
+
+### Ak rádio nemá obrazovku „Prístup k upozorneniam“
+Pripoj rádio k PC cez USB/ADB (alebo cez Wi-Fi ADB) a spusti:
+
+```
+adb shell cmd notification allow_listener sk.altea.launcher/sk.altea.launcher.media.MediaListenerService
+```
+
+Na Android 7–8:
+```
+adb shell settings put secure enabled_notification_listeners sk.altea.launcher/sk.altea.launcher.media.MediaListenerService
+```
+
+## Offline mapa (bez SIM karty)
+1. Na PC / mobile stiahni mapu: **https://download.mapsforge.org/maps/v5/europe/slovakia.map**
+   (Česko: `.../europe/czech-republic.map`). Ak odkaz nefunguje, choď na download.mapsforge.org → maps → v5 → europe.
+2. Súbor `slovakia.map` nahraj na USB kľúč a pripoj k rádiu.
+3. V launcheri ťukni na **Vybrať mapový súbor** (alebo Nastavenia → Offline mapa) a vyber ho.
+4. Launcher si mapu skopíruje k sebe (USB potom môžeš vytiahnuť).
+
+Na samotnú navigáciu si doma cez Wi-Fi stiahni offline mapy v Google Mapách
+(Profil → Offline mapy) alebo v Mapy.com / OsmAnd – navigujú potom aj bez dát.
+
+## Štruktúra projektu
+
+```
+app/src/main/java/sk/altea/launcher/
+├── MainActivity.kt          – HOME aktivita, povolenia, celá obrazovka
+├── LauncherViewModel.kt     – stav launchera, dock, nastavenia
+├── data/AppRepository.kt    – zoznam aplikácií, predvolené aplikácie pre dock
+├── data/Prefs.kt            – uložené nastavenia
+├── media/MediaRepository.kt – čo hrá + ovládanie (MediaSession)
+├── media/MediaListenerService.kt
+├── location/SpeedRepository.kt – GPS rýchlosť a smer
+└── ui/                      – Compose obrazovky (domov, aplikácie, nastavenia, téma)
+```
+
+## Úpravy
+- **Farby** – `ui/theme/Theme.kt` → zoznam `Accents`.
+- **Maximum rýchlomera** – `ui/HomeScreen.kt` → `MAX_SPEED`.
+- **Predvolené aplikácie docku** – `data/AppRepository.kt` → `DEFAULT_CANDIDATES`.
+- **Výška docku / rozloženie kariet** – `HomeScreen()` (váhy 1f / 0.85f / 1.35f).

@@ -1,0 +1,320 @@
+package sk.altea.launcher.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import sk.altea.launcher.AA_SLOT
+import sk.altea.launcher.LauncherViewModel
+import sk.altea.launcher.Screen
+import sk.altea.launcher.ui.theme.Accents
+import sk.altea.launcher.ui.theme.Palette
+
+@Composable
+fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImportMap: () -> Unit, onEnableBt: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Palette.Bg0.copy(alpha = 0.98f))
+            .blockTouches()
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { vm.screen = Screen.HOME }) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Späť")
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("Nastavenia", fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            // ---------- vzhľad ----------
+            GlassCard(Modifier.weight(1f).fillMaxHeight()) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                    SectionLabel("Vzhľad")
+                    Spacer(Modifier.height(14.dp))
+                    Text("Farba zvýraznenia", fontSize = 17.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Accents.forEachIndexed { i, a ->
+                            val selected = i == vm.accentIndex
+                            Box(
+                                Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(a.color)
+                                    .border(if (selected) 3.dp else 0.dp, Color.White, CircleShape)
+                                    .clickable { vm.selectAccent(i) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (selected) Icon(Icons.Rounded.Check, null, tint = Color.White)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(Accents[vm.accentIndex].name, fontSize = 13.sp, color = Palette.TextSecondary)
+
+                    Spacer(Modifier.height(18.dp))
+                    OutlinedTextField(
+                        value = vm.carName,
+                        onValueChange = vm::updateCarName,
+                        label = { Text("Názov auta (horný pás)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = Palette.CardBorder,
+                            focusedLabelColor = MaterialTheme.colorScheme.primary,
+                            unfocusedLabelColor = Palette.TextSecondary,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            cursorColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    SwitchRow("24-hodinový čas", null, vm.use24h, vm::updateUse24h)
+                    SwitchRow("Zobraziť sekundy", null, vm.showSeconds, vm::updateShowSeconds)
+                    SwitchRow(
+                        "Celá obrazovka",
+                        "Skryje systémové lišty rádia (potiahnutím od okraja sa zobrazia)",
+                        vm.fullscreen, vm::updateFullscreen,
+                    )
+
+                    Spacer(Modifier.height(18.dp))
+                    SectionLabel("Spánková obrazovka")
+                    Spacer(Modifier.height(8.dp))
+                    Text("Zapnúť po nečinnosti", fontSize = 17.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0, 1, 2, 5, 10).forEach { min ->
+                            val sel = vm.sleepMinutes == min
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (sel) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.07f))
+                                    .clickable { vm.updateSleepMinutes(min) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            ) {
+                                Text(if (min == 0) "Vyp." else "$min min", fontSize = 15.sp)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Alebo ťukni na mesiac v rohu mapy či na hodiny v bočnom paneli.", fontSize = 13.sp, color = Palette.TextSecondary)
+                    Spacer(Modifier.height(4.dp))
+                    ActionRow(Icons.Rounded.Bedtime, "Zapnúť teraz", "Hodiny a obrysová mapa na čiernom") { vm.goSleep() }
+
+                    Spacer(Modifier.height(18.dp))
+                    SectionLabel("Offline mapa")
+                    Spacer(Modifier.height(6.dp))
+                    ActionRow(
+                        Icons.Rounded.Map,
+                        if (vm.mapAvailable) "Zmeniť mapu" else "Nahrať mapu",
+                        when {
+                            vm.mapImporting -> "Nahrávam…"
+                            vm.mapAvailable -> vm.mapName.ifBlank { "Mapa je nahratá" }
+                            else -> "Vyber súbor .map z USB kľúča alebo Stiahnutých"
+                        },
+                    ) { onImportMap() }
+                    if (vm.mapAvailable) {
+                        ActionRow(Icons.Rounded.Delete, "Odstrániť mapu", "Uvoľní miesto v rádiu") { vm.deleteMap() }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Farba mapy", fontSize = 17.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0 to "Automaticky", 1 to "Svetlá", 2 to "Tmavá").forEach { (mode, label) ->
+                            val sel = vm.mapMode == mode
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (sel) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.07f))
+                                    .clickable { vm.updateMapMode(mode) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            ) { Text(label, fontSize = 15.sp) }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Automaticky = tmavá od západu do východu slnka podľa tvojej polohy (funguje offline).",
+                        fontSize = 13.sp, color = Palette.TextSecondary,
+                    )
+                }
+            }
+
+            // ---------- systém ----------
+            GlassCard(Modifier.weight(1f).fillMaxHeight()) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                    SectionLabel("Systém a povolenia")
+                    Spacer(Modifier.height(8.dp))
+                    ActionRow(
+                        Icons.Rounded.NotificationsActive, "Prístup k médiám",
+                        if (vm.mediaAccess) "Povolené ✓" else "Nepovolené – potrebné pre widget hudby",
+                    ) { vm.openNotificationAccess() }
+                    ActionRow(
+                        Icons.Rounded.LocationOn, "Poloha (rýchlomer)",
+                        if (vm.locationGranted) "Povolené ✓" else "Nepovolené – klepni pre povolenie",
+                    ) { if (vm.locationGranted) vm.openLocationSettings() else onRequestLocation() }
+                    ActionRow(Icons.Rounded.Home, "Predvolený launcher", "Nastav Altea Launcher ako domovskú obrazovku") {
+                        vm.openHomeSettings()
+                    }
+                    ActionRow(Icons.Rounded.Settings, "Systémové nastavenia", "Nastavenia Androidu v rádiu") {
+                        vm.openSystemSettings()
+                    }
+                    ActionRow(Icons.Rounded.Restore, "Obnoviť panel", "Vráti predvolené aplikácie v bočnom paneli") {
+                        vm.resetDock()
+                    }
+                    ActionRow(Icons.Rounded.Speed, "Vynulovať palubný počítač", "Alebo podrž kartu palubného počítača") {
+                        vm.resetTrip()
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    SectionLabel("Android Auto")
+                    Spacer(Modifier.height(6.dp))
+                    ActionRow(
+                        Icons.Rounded.PhoneAndroid,
+                        "Aplikácia Android Auto",
+                        vm.aaAppInfo()?.label ?: "Nevybraná – vyber ZLink / TLink / AutoKit…",
+                    ) { vm.pickerSlot = AA_SLOT }
+                    SwitchRow("Spustiť po pripojení cez USB", "Mobil zapojený káblom", vm.aaOnUsb, vm::updateAaOnUsb)
+                    SwitchRow(
+                        "Spustiť po pripojení cez Bluetooth",
+                        "Pre bezdrôtové Android Auto",
+                        vm.aaOnBt,
+                    ) { on -> if (on) onEnableBt() else vm.updateAaOnBt(false) }
+                    SwitchRow("Po odpojení späť na launcher", null, vm.aaReturnHome, vm::updateAaReturnHome)
+                    ActionRow(
+                        Icons.Rounded.Layers,
+                        "Zobrazovať cez iné aplikácie",
+                        if (vm.canDrawOverlays()) "Povolené ✓" else "Odporúčané – inak sa Android Auto nemusí spustiť samo",
+                    ) { vm.openOverlayPermission() }
+
+                    Spacer(Modifier.height(14.dp))
+                    SectionLabel("Tipy", Palette.TextSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "• Podrž ikonu v bočnom paneli a vyber inú aplikáciu.\n" +
+                            "• Mapou posúvaš prstom, navigáciu otvorí modré tlačidlo v bočnom paneli.\n" +
+                            "• Ak rádio nemá obrazovku prístupu k upozorneniam, povoľ ho cez ADB:",
+                        fontSize = 14.sp, color = Palette.TextSecondary, lineHeight = 20.sp,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "adb shell cmd notification allow_listener sk.altea.launcher/sk.altea.launcher.media.MediaListenerService",
+                        fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Color.White,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .padding(10.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text("Altea Launcher 2.7", fontSize = 12.sp, color = Palette.TextMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable { onChange(!checked) }
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 17.sp)
+            subtitle?.let { Text(it, fontSize = 13.sp, color = Palette.TextSecondary) }
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                checkedThumbColor = Color.White,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun ActionRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = accent, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 17.sp)
+            Text(subtitle, fontSize = 13.sp, color = Palette.TextSecondary)
+        }
+        Icon(
+            Icons.AutoMirrored.Rounded.ArrowForwardIos, null,
+            tint = Palette.TextMuted, modifier = Modifier.size(16.dp),
+        )
+    }
+}

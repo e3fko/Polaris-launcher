@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Obrysová téma pre spánkovú obrazovku Altea Launchera.
+  Čierne pozadie, iba tenké čiary ciest, riek a obrysy vody. Žiadne plochy ani názvy.
+-->
+<rendertheme xmlns="http://mapsforge.org/renderTheme"
+    version="5"
+    map-background="#FF000000"
+    map-background-outside="#FF000000">
+
+    <!-- voda: iba obrys jazier a riek -->
+    <rule e="way" k="natural" v="water" closed="yes">
+        <line stroke="#FF0F2A40" stroke-width="0.6" />
+    </rule>
+    <rule e="way" k="waterway" v="river|canal">
+        <line stroke="#FF0F2A40" stroke-width="1.0" stroke-linecap="round" />
+    </rule>
+
+    <!-- železnica -->
+    <rule e="way" k="railway" v="rail" zoom-min="12">
+        <line stroke="#FF242424" stroke-width="0.5" stroke-dasharray="6,4" />
+    </rule>
+
+    <!-- vedľajšie ulice: tmavošedé, až pri priblížení -->
+    <rule e="way" k="highway" v="residential|living_street|unclassified|service" zoom-min="14">
+        <line stroke="#FF222222" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" />
+    </rule>
+    <rule e="way" k="highway" v="tertiary|tertiary_link" zoom-min="11">
+        <line stroke="#FF3A3A3A" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" />
+    </rule>
+
+    <!-- hlavné cesty -->
+    <rule e="way" k="highway" v="secondary|secondary_link|primary|primary_link">
+        <line stroke="#FF5A5A5A" stroke-width="1.0" stroke-linecap="round" stroke-linejoin="round" />
+    </rule>
+
+    <!-- diaľnice a rýchlostné cesty -->
+    <rule e="way" k="highway" v="motorway|motorway_link|trunk|trunk_link">
+        <line stroke="#FF7A7A7A" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+    </rule>
+</rendertheme>

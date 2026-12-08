@@ -1,0 +1,64 @@
+# Altea Launcher – kontext pre Claude Code
+
+Android launcher (domovská obrazovka) pre čínske Android rádio v aute **Seat Altea**.
+Majiteľ komunikuje po **slovensky** – odpovedaj po slovensky, UI texty sú po slovensky.
+Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odovzdaním.
+
+## Technológie
+- Kotlin 2.0.21, Jetpack Compose (BOM 2024.10.01), Material 3, AGP 8.7.3, Gradle 8.9, JDK 17
+- minSdk 24, targetSdk 35, balík `sk.altea.launcher`
+- Offline mapy: **Mapsforge 0.25.0** (`mapsforge-map-android`, `mapsforge-themes`, `androidsvg 1.4`)
+- Žiadne Google Play Services, rádio **nemá SIM ani internet** – všetko musí fungovať offline.
+- Cieľové rozlíšenie: na šírku 1024×600 a 1280×720 (testuje sa aj na tablete)
+
+## Build
+- `./gradlew :app:assembleDebug` (ak chýba wrapper: `gradle wrapper --gradle-version 8.9`)
+- CI: `.github/workflows/build.yml` → `:app:assembleRelease`, APK ako artefakt (release je podpísaný debug kľúčom)
+
+## Štruktúra (`app/src/main/java/sk/altea/launcher/`)
+- `MainActivity.kt` – HOME aktivita, povolenia, výber .map súboru (SAF), CSV export, USB/BT prijímače (Android Auto)
+- `LauncherViewModel.kt` – celý stav launchera (obrazovky `Screen`: HOME, APPS, SETTINGS, TRIP, SLEEP, CAR)
+- `CrashLog.kt` – zachytí pád do `files/crash.txt`, pri ďalšom štarte sa zobrazí dialóg s kopírovaním
+- `data/` – `Prefs` (SharedPreferences), `AppRepository` (zoznam aplikácií, predvolené pre panel),
+  `CarData.kt` (tankovanie, pripomienky, história jázd v `files/cardata.json`, `SunCalc` východ/západ slnka)
+- `location/SpeedRepository.kt` – GPS (LocationManager), palubný počítač, 0–100, satelity, archív jázd
+- `media/` – `MediaRepository` (MediaSession – čo hrá), `MediaListenerService` (NotificationListener,
+  zároveň číta pokyny navigácie z notifikácií Google Máp / Mapy.com / Waze → `NavInfo`)
+- `ui/` – `HomeScreen` (bočný panel + mapa + hudba + palubný počítač), `OfflineMap` (Mapsforge v AndroidView),
+  `SleepScreen` (hodiny + obrysová mapa, téma `assets/outline_theme.xml`), `TripScreen`, `CarScreen`,
+  `SettingsScreen`, `AppDrawer` (+ `AppPickerDialog`), `LauncherRoot`, `theme/Theme.kt`
+
+## Dôležité detaily / pasce
+- Mapový súbor sa kopíruje do `files/maps/current.map` (import cez systémový prehliadač súborov).
+  Mapa Slovenska: https://download.mapsforge.org/maps/v5/europe/slovakia.map
+- Tmavá mapa = ColorMatrix filter (inverzia jasu + otočenie odtieňa) na hardware vrstve MapView;
+  šípka polohy (Mapsforge `Marker`) je preto vopred „od-invertovaná“ (`inversePaint`).
+- Bitmapy šípky sú v cache → pri `marker.bitmap = …` treba `incrementRefCount()`, inak ich Mapsforge recykluje (pád).
+- **Nikdy** nevolať `AndroidGraphicFactory.clearResourceMemoryCache()` pri zničení jednej mapy – zdieľa ju druhá mapa.
+- **Miešanie dlaždíc (opravené v2.8):** Mapsforge má JEDEN statický pool recyklovaných bitmáp dlaždíc
+  (`AndroidTileBitmap`, kľúč = veľkosť + priehľadnosť). Nepriehľadné bitmapy sa pri recyklácii nemažú a obrysová
+  téma nekreslí plné pozadie → obrysová mapa kreslila čiary na staré farebné dlaždice. Riešenie:
+  1. obrysová vrstva je `isTransparent = true` → vlastný pool (mazaný na priehľadno), hlavná `false`;
+  2. `MapOwner` (VM) + `LaunchedEffect` v `LauncherRoot`: stará mapa sa zničí, 500 ms pauza (NONE), až potom
+     vznikne nová – nikdy nebežia dve mapy naraz (ani počas fade-outu spánku).
+  Tile cache je iba `InMemoryTileCache` (žiadna disková úroveň).
+- `LocationListener.onStatusChanged` musí byť implementovaný (Android < 11 inak padá).
+- Kotlin: funkcia `setX()` koliduje so setterom property `x` (Platform declaration clash) – pomenúvať inak.
+- GPS beží aj keď je launcher na pozadí (palubný počítač), MediaSession sa zastaví v onStop.
+
+## Overené / otvorené
+- Funguje: základný launcher, mapa, palubný počítač, spánok, tankovanie, pripomienky, história jázd (na tablete).
+- Hlásené: občasné pády (v2.5) – opravy v2.6–2.7 (refcount šípky, cache), treba overiť cez `adb logcat`.
+- Nápady na ďalej: automatický jas podľa slnka, „kde som zaparkoval“, upozornenie na rýchlosť,
+  rýchle prepínače (jas/hlasitosť/Wi-Fi/BT), OBD-II cez ELM327 (spotreba, teplota, napätie, chybové kódy),
+  napätie batérie z MCU rádia (FYT/SYU – závisí od modelu).
+
+## Testovanie
+- Lokálne prostredie (Windows): JDK 17 v `~/.jdks/jdk-17.*` (JBR Android Studia je Java 25 – Gradle 8.9 na nej nebeží),
+  SDK v `%LOCALAPPDATA%\Android\Sdk`, `local.properties` (negitovaný) so `sdk.dir`.
+- Emulátor: AVD `Altea_Tablet_1280x720` (API 30 google_apis, na šírku). Obraz API 37 na tomto PC padá (system_server).
+- Mapu do aplikácie bez importu: `adb push slovakia.map /data/local/tmp/` +
+  `adb shell run-as sk.altea.launcher sh -c 'mkdir -p files/maps && cp /data/local/tmp/slovakia.map files/maps/current.map'`.
+- Emulátor: tablet na šírku 1280×800 alebo vlastný 1024×600, API 30+.
+- Poloha / jazda: `adb emu geo fix <lon> <lat>` alebo GPX trasa v Extended controls emulátora.
+- Screenshot: `adb exec-out screencap -p > screen.png`, pády: `adb logcat -b crash`.

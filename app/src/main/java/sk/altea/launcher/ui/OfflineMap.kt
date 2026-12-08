@@ -1,0 +1,291 @@
+package sk.altea.launcher.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.drawable.BitmapDrawable
+import android.view.MotionEvent
+import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import org.mapsforge.core.model.LatLong
+import org.mapsforge.map.android.graphics.AndroidGraphicFactory
+import org.mapsforge.map.android.util.AndroidUtil
+import org.mapsforge.map.android.view.MapView
+import org.mapsforge.map.layer.cache.InMemoryTileCache
+import org.mapsforge.map.layer.cache.TileCache
+import org.mapsforge.map.layer.overlay.Marker
+import org.mapsforge.map.layer.renderer.TileRendererLayer
+import org.mapsforge.map.model.common.Observer
+import org.mapsforge.map.reader.MapFile
+import org.mapsforge.map.rendertheme.ExternalRenderTheme
+import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
+import sk.altea.launcher.ui.theme.Palette
+import java.io.File
+import kotlin.math.roundToInt
+
+private class MapHolder(
+    val view: MapView,
+    val cache: TileCache,
+    val store: MapFile,
+    val marker: Marker,
+    val markerBitmaps: HashMap<Int, org.mapsforge.core.graphics.Bitmap>,
+)
+
+/**
+ * Offline mapa Mapsforge.
+ * - posúvanie prstom, priblíženie dvoma prstami / dvojklikom
+ * - [follow] = true -> stred mapy sleduje polohu z GPS
+ * - šípka polohy je vrstva priamo v mape
+ */
+@Composable
+fun OfflineMap(
+    file: File,
+    lat: Double?,
+    lon: Double?,
+    bearing: Float?,
+    hasFix: Boolean,
+    follow: Boolean,
+    zoom: Int,
+    dark: Boolean,
+    onUserMove: () -> Unit,
+    onZoomChanged: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    outline: Boolean = false,
+) {
+    val context = LocalContext.current
+    val currentOnUserMove by rememberUpdatedState(onUserMove)
+    val currentOnZoom by rememberUpdatedState(onZoomChanged)
+
+    val result = remember(file, outline) {
+        runCatching {
+            createHolder(
+                context, file, outline,
+                onUserMove = { currentOnUserMove() },
+                onZoom = { currentOnZoom(it) },
+            )
+        }
+    }
+    val holder = result.getOrNull()
+
+    if (holder == null) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text(
+                "Mapu sa nepodarilo otvoriť: ${result.exceptionOrNull()?.message ?: "neznáma chyba"}",
+                color = Palette.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(24.dp),
+            )
+        }
+        return
+    }
+
+    DisposableEffect(holder) {
+        onDispose {
+            runCatching { holder.view.destroyAll() }
+            runCatching { holder.cache.destroy() }
+            runCatching { holder.store.close() }
+            // spoločnú cache obrázkov nemažeme – používa ju aj druhá mapa (hlavná vs. spánok)
+        }
+    }
+
+    AndroidView(
+        factory = { holder.view },
+        modifier = modifier.clipToBounds(), // mapa kreslí s presahom – orež na svoju plochu
+        update = { v ->
+            if (lat != null && lon != null) {
+                val pos = LatLong(lat, lon)
+                if (follow) v.setCenter(pos)
+                // šípka polohy (bitmapy sú v cache podľa smeru po 10°)
+                val bucket = (((bearing ?: 0f) % 360f + 360f) % 360f / 10f).roundToInt() % 36
+                val key = bucket * 4 + (if (hasFix) 1 else 0) + (if (dark) 2 else 0)
+                val bmp = holder.markerBitmaps.getOrPut(key) { markerBitmap(v.context, bucket * 10f, hasFix, dark) }
+                if (holder.marker.bitmap !== bmp) {
+                    // Marker.setBitmap uvoľní (recykluje) predchádzajúci obrázok – obrázky si držíme
+                    // v cache, preto im navyšujeme počítadlo referencií, aby sa nikdy nezmazali.
+                    bmp.incrementRefCount()
+                    holder.marker.bitmap = bmp
+                }
+                holder.marker.latLong = pos
+                holder.marker.isVisible = true
+                holder.marker.requestRedraw()
+            }
+            if (v.model.mapViewPosition.zoomLevel.toInt() != zoom) v.setZoomLevel(zoom.toByte())
+            applyDarkFilter(v, dark)
+        },
+    )
+}
+
+@SuppressLint("ClickableViewAccessibility")
+private fun createHolder(
+    context: Context,
+    file: File,
+    outline: Boolean,
+    onUserMove: () -> Unit,
+    onZoom: (Int) -> Unit,
+): MapHolder {
+    val view = MapView(context)
+    view.isClickable = !outline // obrysová mapa (spánok) nie je dotyková
+    // farba mimo mapového súboru (inak svetlosivá) – čierna pre spánok, pri tmavej mape ju invertuje filter
+    view.model.displayModel.setBackgroundColor(if (outline) 0xFF000000.toInt() else 0xFFEEEEEE.toInt())
+    view.mapScaleBar.isVisible = false
+    view.setBuiltInZoomControls(false)
+
+    // staré diskové cache dlaždíc z verzií ≤ 2.7 už nepoužívame – uprac ich
+    context.externalCacheDir?.let { dir ->
+        runCatching { File(dir, "altea_map").deleteRecursively(); File(dir, "altea_map_outline").deleteRecursively() }
+    }
+    // Cache dlaždíc iba v pamäti (AndroidUtil.createTileCache by pridal aj diskovú úroveň).
+    val cache = InMemoryTileCache(
+        AndroidUtil.getMinimumCacheSize(
+            context,
+            view.model.displayModel.tileSize,
+            view.model.frameBufferModel.overdrawFactor,
+            1f,
+        )
+    )
+    val store = MapFile(file)
+    // Mapsforge recykluje bitmapy dlaždíc cez JEDEN statický pool (podľa veľkosti dlaždice a priehľadnosti).
+    // Obrysová mapa má priehľadné dlaždice (ARGB), hlavná nepriehľadné (RGB 565) -> každá mapa má vlastný pool
+    // a dlaždica jednej mapy sa nikdy nemôže objaviť v druhej (pôvodná príčina miešania farebných a obrysových dlaždíc).
+    val layer = TileRendererLayer(
+        cache, store, view.model.mapViewPosition,
+        /* isTransparent = */ outline,
+        /* renderLabels = */ true,
+        /* cacheLabels = */ false,
+        AndroidGraphicFactory.INSTANCE,
+    )
+    if (outline) {
+        // vlastná téma: iba obrysy ciest na čiernom (app/src/main/assets/outline_theme.xml)
+        val themeFile = File(context.filesDir, "outline_theme.xml")
+        context.assets.open("outline_theme.xml").use { input -> themeFile.outputStream().use { input.copyTo(it) } }
+        layer.setXmlRenderTheme(ExternalRenderTheme(themeFile))
+    } else {
+        layer.setXmlRenderTheme(MapsforgeThemes.MOTORIDER) // téma pre jazdu autom
+    }
+    view.layerManager.layers.add(layer)
+
+    // šípka polohy
+    val bitmaps = HashMap<Int, org.mapsforge.core.graphics.Bitmap>()
+    val first = markerBitmap(context, 0f, false, false)
+    first.incrementRefCount()
+    bitmaps[0] = first
+    val center = store.boundingBox().centerPoint
+    val marker = Marker(center, first, 0, 0)
+    marker.isVisible = false
+    view.layerManager.layers.add(marker)
+
+    // kým nie je GPS, ukáž stred mapového súboru
+    view.setCenter(center)
+    view.setZoomLevel(9.toByte())
+
+    // posun prstom -> prestaň sledovať polohu
+    view.setOnTouchListener { _, ev ->
+        if (ev.actionMasked == MotionEvent.ACTION_MOVE || ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+            onUserMove()
+        }
+        false // MapView udalosť spracuje ďalej (posun, zoom)
+    }
+
+    // zoom gestom -> zapíš do nastavení, nech tlačidlá +/- sedia
+    view.model.mapViewPosition.addObserver(object : Observer {
+        override fun onChange() {
+            val z = view.model.mapViewPosition.zoomLevel.toInt()
+            view.post { onZoom(z) }
+        }
+    })
+
+    return MapHolder(view, cache, store, marker, bitmaps)
+}
+
+/** Modrý kruh s bielou šípkou otočenou podľa smeru jazdy. */
+private fun markerBitmap(context: Context, bearing: Float, active: Boolean, dark: Boolean): org.mapsforge.core.graphics.Bitmap {
+    val d = context.resources.displayMetrics.density
+    val size = (56 * d).toInt()
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val cx = size / 2f
+    val color = if (active) 0xFF2F7BF5.toInt() else 0xFF5E6776.toInt()
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    p.color = color
+    p.alpha = 70
+    c.drawCircle(cx, cx, cx, p)
+    p.color = android.graphics.Color.WHITE
+    c.drawCircle(cx, cx, 16 * d, p)
+    p.color = color
+    c.drawCircle(cx, cx, 13 * d, p)
+
+    c.rotate(bearing, cx, cx)
+    val arrow = Path().apply {
+        moveTo(cx, cx - 8 * d)
+        lineTo(cx + 6.5f * d, cx + 7 * d)
+        lineTo(cx, cx + 3.5f * d)
+        lineTo(cx - 6.5f * d, cx + 7 * d)
+        close()
+    }
+    p.color = android.graphics.Color.WHITE
+    c.drawPath(arrow, p)
+
+    // tmavá mapa invertuje celé zobrazenie -> šípku vopred "od-invertujeme", aby ostala modro-biela
+    val out = if (dark) {
+        val inv = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        Canvas(inv).drawBitmap(bmp, 0f, 0f, inversePaint)
+        inv
+    } else bmp
+    return AndroidGraphicFactory.convertToBitmap(BitmapDrawable(context.resources, out))
+}
+
+/** Inverzia k [darkPaint]: x = 255 - H·y / k (H = otočenie odtieňa o 180°). */
+private val inversePaint = Paint().apply {
+    val k = 0.9f
+    colorFilter = ColorMatrixColorFilter(
+        ColorMatrix(
+            floatArrayOf(
+                0.574f / k, -1.430f / k, -0.144f / k, 0f, 255f,
+                -0.426f / k, -0.430f / k, -0.144f / k, 0f, 255f,
+                -0.426f / k, -1.430f / k, 0.856f / k, 0f, 255f,
+                0f, 0f, 0f, 1f, 0f,
+            )
+        )
+    )
+}
+
+/** Tmavý režim mapy: invertovanie jasu so zachovaním farieb (cesty, voda, les). */
+private val darkPaint = Paint().apply {
+    val k = 0.9f
+    colorFilter = ColorMatrixColorFilter(
+        ColorMatrix(
+            floatArrayOf(
+                0.574f * k, -1.430f * k, -0.144f * k, 0f, 255f * k,
+                -0.426f * k, -0.430f * k, -0.144f * k, 0f, 255f * k,
+                -0.426f * k, -1.430f * k, 0.856f * k, 0f, 255f * k,
+                0f, 0f, 0f, 1f, 0f,
+            )
+        )
+    )
+}
+
+private fun applyDarkFilter(v: View, dark: Boolean) {
+    if (dark) {
+        if (v.layerType != View.LAYER_TYPE_HARDWARE) v.setLayerType(View.LAYER_TYPE_HARDWARE, darkPaint)
+    } else {
+        if (v.layerType != View.LAYER_TYPE_NONE) v.setLayerType(View.LAYER_TYPE_NONE, null)
+    }
+}
