@@ -1,6 +1,6 @@
 # Altea Launcher
 
-Moderný tmavý launcher pre Android rádio (Seat Altea, 9" čínske rádiá FYT / MTCD / Android 7–14).
+Moderný tmavý launcher pre Android rádio (9" čínske rádiá FYT / MTCD / Android 7–14).
 Optimalizovaný na šírku – 1024×600 aj 1280×720.
 
 ## Čo vie
