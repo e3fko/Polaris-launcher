@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Delete
@@ -163,9 +162,7 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("Alebo ťukni na mesiac v rohu mapy či na hodiny v bočnom paneli.", fontSize = 13.sp, color = Palette.TextSecondary)
-                    Spacer(Modifier.height(4.dp))
-                    ActionRow(Icons.Rounded.Bedtime, "Zapnúť teraz", "Hodiny a obrysová mapa na čiernom") { vm.goSleep() }
+                    Text("Spánok zapneš aj ťuknutím na mesiac v rohu mapy či na hodiny v bočnom paneli.", fontSize = 13.sp, color = Palette.TextSecondary)
 
                     Spacer(Modifier.height(18.dp))
                     SectionLabel("Offline mapa")
@@ -278,7 +275,7 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                             .padding(10.dp),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("Altea Launcher 2.9.1", fontSize = 12.sp, color = Palette.TextMuted)
+                    Text("Altea Launcher 2.9.2", fontSize = 12.sp, color = Palette.TextMuted)
                 }
             }
         }
