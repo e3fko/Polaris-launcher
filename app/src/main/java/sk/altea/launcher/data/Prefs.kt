@@ -71,6 +71,17 @@ class Prefs(context: Context) {
         get() = sp.getInt("brightNight", 25)
         set(v) = sp.edit().putInt("brightNight", v).apply()
 
+    // ---------- hudba ----------
+    /** Po naštartovaní (zapnutí rádia) pokračovať v hudbe. */
+    var resumeMusic: Boolean
+        get() = sp.getBoolean("resumeMusic", true)
+        set(v) = sp.edit().putBoolean("resumeMusic", v).apply()
+
+    /** Balík prehrávača, ktorý hral naposledy. */
+    var lastMediaPkg: String?
+        get() = sp.getString("lastMediaPkg", null)
+        set(v) = sp.edit().putString("lastMediaPkg", v).apply()
+
     // ---------- domov ----------
     /** Uložená domovská poloha (lat, lon) alebo null. */
     var home: Pair<Double, Double>?

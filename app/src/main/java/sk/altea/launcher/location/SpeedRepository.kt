@@ -30,6 +30,8 @@ data class GpsState(
     val accuracyM: Float? = null,
     val satsUsed: Int = 0,
     val satsVisible: Int = 0,
+    /** Signál sa stratil (5 s bez polohy) – rýchlosť už neplatí. */
+    val fixLost: Boolean = false,
 )
 
 /** Palubný počítač – všetko sa počíta z GPS, funguje bez internetu a bez OBD. */
@@ -88,6 +90,13 @@ class SpeedRepository(private val context: Context) {
     private var accelArmed = false
     private var accelStart = 0L
 
+    // Strata signálu (tunel, garáž): bez novej polohy 5 s -> rýchlosť 0 a nový stav, aby sa každá obrazovka
+    // prekreslila a ukázala „--“ / „Hľadám GPS…“ namiesto poslednej rýchlosti.
+    private val staleHandler = Handler(Looper.getMainLooper())
+    private val staleCheck = Runnable {
+        _state.value = _state.value.copy(speedKmh = 0f, fixLost = true)
+    }
+
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) = handle(location)
 
@@ -126,7 +135,10 @@ class SpeedRepository(private val context: Context) {
             lon = location.longitude,
             altitude = if (location.hasAltitude()) location.altitude else _state.value.altitude,
             accuracyM = if (location.hasAccuracy()) location.accuracy else null,
+            fixLost = false,
         )
+        staleHandler.removeCallbacks(staleCheck)
+        staleHandler.postDelayed(staleCheck, 5_500)
         updateTrip(location, kmh)
     }
 

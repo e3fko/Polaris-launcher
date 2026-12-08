@@ -57,6 +57,13 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   `HomeChip` na mape (ťuk = navigácia cez aplikáciu z bočného panela), domček = Marker v `OfflineMap`.
 - **Štatistiky (v2.10):** záložka v `CarScreen` – km po mesiacoch z histórie jázd + prebiehajúcej jazdy, palivo z tankovaní.
 
+- **Hudba po naštartovaní (v2.11):** prvý `onStart` do 5 min od bootu alebo rozsvietenie displeja po ≥ 60 s tme
+  (ACC) -> po 5 s `media.resume(lastMediaPkg)` (MEDIA_BUTTON priamo prehrávaču), potom `systemPlayKey()`
+  (AudioManager.dispatchMediaKeyEvent). Log tag `AlteaMusic`. Posledný prehrávač v Prefs `lastMediaPkg`.
+- **Strata GPS:** `SpeedRepository` po 5,5 s bez polohy nastaví `fixLost` + rýchlosť 0 (každá obrazovka sa prekreslí).
+- Emulátor: GNSS HAL opakuje posledný `geo fix` každú sekundu – stratu signálu simuluj
+  `adb shell cmd location set-location-enabled false`. Rýchlosť: `geo fix lon lat alt sats uzly`.
+
 ## Overené / otvorené
 - Funguje: základný launcher, mapa, palubný počítač, spánok, tankovanie, pripomienky, história jázd (na tablete).
 - Hlásené: občasné pády (v2.5) – opravy v2.6–2.7 (refcount šípky, cache), treba overiť cez `adb logcat`.

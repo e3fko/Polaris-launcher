@@ -169,6 +169,15 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                     }
 
                     Spacer(Modifier.height(18.dp))
+                    SectionLabel("Hudba")
+                    Spacer(Modifier.height(4.dp))
+                    SwitchRow(
+                        "Po naštartovaní pustiť hudbu",
+                        "Pokračuje aplikácia, ktorá hrala naposledy (Spotify, YouTube Music…)",
+                        vm.resumeMusic, vm::updateResumeMusic,
+                    )
+
+                    Spacer(Modifier.height(18.dp))
                     SectionLabel("Spánková obrazovka")
                     Spacer(Modifier.height(8.dp))
                     Text("Zapnúť po nečinnosti", fontSize = 17.sp)
@@ -310,7 +319,7 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                             .padding(10.dp),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("Altea Launcher 2.10", fontSize = 12.sp, color = Palette.TextMuted)
+                    Text("Altea Launcher 2.11", fontSize = 12.sp, color = Palette.TextMuted)
                 }
             }
         }

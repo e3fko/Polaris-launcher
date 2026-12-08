@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -78,6 +77,9 @@ import sk.altea.launcher.location.GpsState
 import sk.altea.launcher.location.SpeedRepository
 import sk.altea.launcher.data.CarDataRepository
 import sk.altea.launcher.data.Severity
+import sk.altea.launcher.data.ReminderStatus
+import sk.altea.launcher.data.ReminderKind
+import sk.altea.launcher.data.Reminder
 import sk.altea.launcher.media.NavInfo
 import sk.altea.launcher.ui.theme.Palette
 import java.util.Calendar
@@ -294,6 +296,7 @@ private fun MapCard(vm: LauncherViewModel, gps: GpsState, hasFix: Boolean, onImp
                 .size(52.dp)
                 .clip(CircleShape)
                 .background(Color.Black.copy(alpha = 0.8f))
+                .border(1.dp, MapButtonEdge, CircleShape)
                 .clickable { vm.goSleep() },
             contentAlignment = Alignment.Center,
         ) {
@@ -359,6 +362,9 @@ private fun HomeChip(vm: LauncherViewModel, gps: GpsState) {
 
 private val HomeGreen = Color(0xFF2E9E5B)
 
+/** Jemný svetlý okraj tlačidiel na mape – aby nezanikli na tmavej (čiernej) mape. */
+private val MapButtonEdge = Color.White.copy(alpha = 0.28f)
+
 @Composable
 private fun ReminderChip(vm: LauncherViewModel, modifier: Modifier) {
     val list by vm.car.reminders.collectAsState()
@@ -412,7 +418,8 @@ private fun ZoomButtons(vm: LauncherViewModel, modifier: Modifier) {
         }
         listOf(Icons.Rounded.Add to vm::zoomIn, Icons.Rounded.Remove to vm::zoomOut).forEach { (icon, action) ->
             Box(
-                Modifier.size(52.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.8f)).clickable { action() },
+                Modifier.size(52.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.8f))
+                    .border(1.dp, MapButtonEdge, CircleShape).clickable { action() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, null, tint = Color.White, modifier = Modifier.size(28.dp))
@@ -482,14 +489,8 @@ private fun MediaCard(vm: LauncherViewModel, modifier: Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     Box(modifier.clip(RoundedCornerShape(26.dp)).background(CardBg)) {
         when {
-            !vm.mediaAccess -> CardMessage(
-                Icons.Rounded.NotificationsActive,
-                "Povoľ prístup k upozorneniam, aby bolo vidieť, čo hrá.",
-                "Povoliť",
-            ) { vm.openNotificationAccess() }
-            !st.hasSession -> CardMessage(Icons.Rounded.MusicNote, "Nič sa neprehráva", "Spustiť hudbu") {
-                vm.launchSlot(1)
-            }
+            // bez prístupu k upozorneniam alebo keď nič nehrá: pripomienka, súhrn mesiaca, „Pustiť hudbu“
+            !vm.mediaAccess || !st.hasSession -> IdleMediaCard(vm)
             else -> {
                 val pos by produceState(0L, st) {
                     while (true) {
@@ -557,6 +558,115 @@ private fun MediaCard(vm: LauncherViewModel, modifier: Modifier) {
     }
 }
 
+/**
+ * Karta hudby, keď nič nehrá: namiesto prázdneho miesta ukáže najbližšiu pripomienku, súhrn mesiaca
+ * a tlačidlo na pustenie hudby (pokračuje posledný prehrávač).
+ */
+@Composable
+private fun IdleMediaCard(vm: LauncherViewModel) {
+    val accent = MaterialTheme.colorScheme.primary
+    val reminders by vm.car.reminders.collectAsState()
+    val fuel by vm.car.fuel.collectAsState()
+    val trip by vm.speed.trip.collectAsState()
+    val now = System.currentTimeMillis()
+    val totalKm = trip.totalM / 1000.0
+    // najbližšia pripomienka: najhorší stav, potom najskorší termín
+    val next = reminders
+        .map { it to CarDataRepository.status(it, now, totalKm) }
+        .sortedWith(
+            compareByDescending<Pair<Reminder, ReminderStatus>> { it.second.severity.ordinal }
+                .thenBy { if (it.first.kind == ReminderKind.DATE) it.first.dueDateMs else Long.MAX_VALUE }
+        )
+        .firstOrNull()
+    val monthKm = remember(trip.startWall, (trip.distanceM / 100).toInt()) { vm.monthKm() }
+    val monthCost = remember(fuel) { CarDataRepository.fuelStats(fuel, now).monthCost }
+    val skl = java.util.Locale.forLanguageTag("sk-SK")
+
+    Column(Modifier.fillMaxSize().padding(18.dp)) {
+        // hudba
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.MusicNote, null, tint = accent, modifier = Modifier.size(26.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Text("Nič sa neprehráva", fontSize = 16.sp, color = Palette.TextSecondary, modifier = Modifier.weight(1f))
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accent)
+                    .clickable { vm.playMusic() }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Pustiť hudbu", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        // najbližšia pripomienka
+        IdleRow(
+            label = "Najbližšie",
+            onClick = { vm.openCar(1) },
+        ) {
+            if (next == null) {
+                Text("Žiadne pripomienky – pridaj STK, olej…", fontSize = 16.sp, color = Palette.TextSecondary)
+            } else {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(severityColor(next.second.severity)))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "${next.first.name} ${next.second.text}",
+                    fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        // tento mesiac
+        IdleRow(label = "Tento mesiac", onClick = { vm.openCar(3) }) {
+            Text(
+                "${monthKm.roundToInt()} km",
+                fontSize = 17.sp, fontWeight = FontWeight.Medium,
+            )
+            if (monthCost > 0) {
+                Text(
+                    " · ${String.format(skl, "%.0f", monthCost)} € za palivo",
+                    fontSize = 17.sp, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (!vm.mediaAccess) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Povoľ prístup k upozorneniam, aby tu bolo vidieť, čo hrá ›",
+                fontSize = 13.sp, color = accent, maxLines = 2,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.openNotificationAccess() }.padding(vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun IdleRow(label: String, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(label, fontSize = 12.sp, color = Palette.TextMuted)
+        Spacer(Modifier.height(2.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) { content() }
+    }
+}
+
 @Composable
 private fun RoundButton(icon: ImageVector, desc: String, size: Dp, bg: Color, onClick: () -> Unit) {
     Box(
@@ -564,26 +674,6 @@ private fun RoundButton(icon: ImageVector, desc: String, size: Dp, bg: Color, on
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, desc, tint = Color.White, modifier = Modifier.size(size * 0.52f))
-    }
-}
-
-@Composable
-private fun CardMessage(icon: ImageVector, text: String, button: String, onClick: () -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
-    Column(
-        Modifier.fillMaxSize().padding(18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(icon, null, tint = accent, modifier = Modifier.size(40.dp))
-        Spacer(Modifier.height(10.dp))
-        Text(text, fontSize = 15.sp, color = Palette.TextSecondary, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(12.dp))
-        Button(
-            onClick = onClick,
-            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
-            shape = RoundedCornerShape(14.dp),
-        ) { Text(button) }
     }
 }
 

@@ -72,6 +72,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Zhasnutie / rozsvietenie displeja (ACC) -> pokračovanie hudby po naštartovaní. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> vm.onScreenOff()
+                Intent.ACTION_SCREEN_ON -> vm.onScreenOn()
+            }
+        }
+    }
+
     /** Po inštalácii / odinštalácii aplikácie obnoví zoznam. */
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) = vm.refreshApps()
@@ -99,6 +109,12 @@ class MainActivity : ComponentActivity() {
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
         }
         ContextCompat.registerReceiver(this, phoneReceiver, phoneFilter, ContextCompat.RECEIVER_EXPORTED)
+
+        val screenFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        ContextCompat.registerReceiver(this, screenReceiver, screenFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         if (!vm.speed.hasPermission()) requestLocation()
 
@@ -147,6 +163,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         runCatching { unregisterReceiver(packageReceiver) }
         runCatching { unregisterReceiver(phoneReceiver) }
+        runCatching { unregisterReceiver(screenReceiver) }
         super.onDestroy()
     }
 

@@ -130,6 +130,7 @@ class MediaRepository(private val context: Context) {
         }
 
         val st = pb?.state
+        if (st == PlaybackState.STATE_PLAYING) onPlaying?.invoke(c.packageName)
         _state.value = MediaState(
             hasSession = true,
             title = title,
@@ -157,6 +158,37 @@ class MediaRepository(private val context: Context) {
     }
 
     // ---------- ovládanie ----------
+
+    /** Volané, keď niečo hrá (balík prehrávača) – launcher si pamätá posledný prehrávač. */
+    var onPlaying: ((String) -> Unit)? = null
+
+    /**
+     * Pokračuj v prehrávaní (po naštartovaní auta). Ak prehrávač ešte beží (pozastavený), stačí play;
+     * inak pošle tlačidlo PLAY priamo poslednému prehrávaču (Spotify, YouTube Music, rádiá… to podporujú).
+     * @return false, ak nie je komu poslať (vtedy použi [systemPlayKey]).
+     */
+    fun resume(lastPackage: String?): Boolean {
+        val c = controller
+        if (c != null && (lastPackage == null || c.packageName == lastPackage)) {
+            c.transportControls.play()
+            return true
+        }
+        if (lastPackage == null) return false
+        for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+            val i = Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(lastPackage)
+                .putExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+            runCatching { context.sendBroadcast(i) }
+        }
+        return true
+    }
+
+    /** Tlačidlo PLAY ako zo slúchadiel/volantu – Android ho doručí aplikácii, ktorá hrala naposledy. */
+    fun systemPlayKey() {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+            runCatching { am.dispatchMediaKeyEvent(android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)) }
+        }
+    }
 
     fun playPause() {
         val c = controller ?: return

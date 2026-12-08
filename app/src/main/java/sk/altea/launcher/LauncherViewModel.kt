@@ -147,6 +147,79 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 TripRecord(t.startWall, end, t.distanceM, t.movingMs, t.maxKmh, t.startLat, t.startLon, lat, lon)
             )
         }
+        // zapamätaj si prehrávač, ktorý hral naposledy (na pokračovanie po naštartovaní)
+        media.onPlaying = { pkg -> if (pkg != prefs.lastMediaPkg && pkg != ctx.packageName) prefs.lastMediaPkg = pkg }
+    }
+
+    // ---------- hudba po naštartovaní ----------
+
+    var resumeMusic by mutableStateOf(prefs.resumeMusic)
+        private set
+
+    fun updateResumeMusic(v: Boolean) { resumeMusic = v; prefs.resumeMusic = v }
+
+    private var startedOnce = false
+    private var screenOffAt = 0L
+    private var resumeJob: Job? = null
+
+    /** Displej zhasol (ACC vypnuté / rádio uspané). */
+    fun onScreenOff() {
+        screenOffAt = android.os.SystemClock.elapsedRealtime()
+        android.util.Log.i(MUSIC_TAG, "displej zhasol")
+    }
+
+    /** Displej sa rozsvietil – ak bolo rádio vypnuté aspoň minútu, je to nové naštartovanie. */
+    fun onScreenOn() {
+        val off = screenOffAt
+        screenOffAt = 0L
+        android.util.Log.i(MUSIC_TAG, "displej sa rozsvietil po ${if (off > 0) (android.os.SystemClock.elapsedRealtime() - off) / 1000 else -1} s")
+        if (off > 0 && android.os.SystemClock.elapsedRealtime() - off >= 60_000L) scheduleMusicResume()
+    }
+
+    /** Po štarte rádia (prvé spustenie launchera alebo prebudenie) pokračuj v hudbe. */
+    private fun scheduleMusicResume() {
+        if (!resumeMusic) return
+        resumeJob?.cancel()
+        resumeJob = viewModelScope.launch {
+            delay(5_000) // nech sa rádio prebudí, pripojí Bluetooth / USB…
+            if (media.state.value.isPlaying) return@launch
+            android.util.Log.i(MUSIC_TAG, "pokračujem v hudbe, posledný prehrávač: ${prefs.lastMediaPkg}")
+            val sentDirect = media.resume(prefs.lastMediaPkg)
+            if (sentDirect) {
+                delay(4_000)
+                // priamy príkaz nezabral (alebo nevieme, či hrá) -> systémové tlačidlo PLAY
+                if (!mediaAccess || !media.state.value.isPlaying) media.systemPlayKey()
+            } else {
+                media.systemPlayKey()
+            }
+        }
+    }
+
+    /** Najazdené km v tomto mesiaci (uložené jazdy + prebiehajúca jazda). */
+    fun monthKm(): Double {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.DAY_OF_MONTH, 1)
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+        }
+        val start = cal.timeInMillis
+        val t = speed.trip.value
+        val current = if (t.startWall >= start) t.distanceM else 0.0
+        return (car.trips.value.filter { it.startMs >= start }.sumOf { it.distanceM } + current) / 1000.0
+    }
+
+    /** Tlačidlo „Pustiť hudbu“ na karte, keď nič nehrá. */
+    fun playMusic() {
+        if (prefs.lastMediaPkg == null && !media.state.value.hasSession) {
+            launchSlot(1) // ešte nič nehralo -> otvor hudobnú aplikáciu
+            return
+        }
+        viewModelScope.launch {
+            if (!media.resume(prefs.lastMediaPkg)) media.systemPlayKey()
+            delay(3_000)
+            if (mediaAccess && !media.state.value.isPlaying) launchSlot(1) // nezabralo -> otvor aplikáciu
+        }
     }
 
     // ---------- životný cyklus ----------
@@ -155,6 +228,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         onUserActivity()
         mediaAccess = media.hasAccess()
         media.start()
+        if (!startedOnce) {
+            startedOnce = true
+            // prvé spustenie launchera krátko po zapnutí rádia = auto práve naštartovalo
+            // (nie po aktualizácii launchera ani keď ho systém reštartoval)
+            if (android.os.SystemClock.elapsedRealtime() < 5 * 60_000L) scheduleMusicResume()
+        }
         onLocationPermissionChanged()
         refreshCanWriteSettings() // po návrate z obrazovky povolení
     }
@@ -683,6 +762,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
 
     companion object {
+        const val MUSIC_TAG = "AlteaMusic"
         const val MIN_ZOOM = 10
         const val MAX_ZOOM = 19
     }
