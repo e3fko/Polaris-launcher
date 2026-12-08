@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Delete
@@ -143,6 +144,31 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                     )
 
                     Spacer(Modifier.height(18.dp))
+                    SectionLabel("Jas displeja")
+                    Spacer(Modifier.height(4.dp))
+                    SwitchRow(
+                        "Jas podľa slnka",
+                        "Cez deň ${vm.brightDay} %, v noci ${vm.brightNight} % – plynulo pri súmraku, podľa tvojej polohy",
+                        vm.autoBrightness, vm::updateAutoBrightness,
+                    )
+                    if (vm.autoBrightness) {
+                        Text("Cez deň", fontSize = 15.sp, color = Palette.TextSecondary)
+                        Spacer(Modifier.height(6.dp))
+                        ChoiceRow(listOf(60, 80, 100), vm.brightDay, { "$it %" }, vm::updateBrightDay)
+                        Spacer(Modifier.height(10.dp))
+                        Text("V noci", fontSize = 15.sp, color = Palette.TextSecondary)
+                        Spacer(Modifier.height(6.dp))
+                        ChoiceRow(listOf(5, 15, 25, 40, 60), vm.brightNight, { "$it %" }, vm::updateBrightNight)
+                        Spacer(Modifier.height(4.dp))
+                        ActionRow(
+                            Icons.Rounded.BrightnessAuto,
+                            "Meniť jas celého rádia",
+                            if (vm.canWriteSettings) "Povolené ✓ – platí aj v Android Auto a iných aplikáciách"
+                            else "Nepovolené – jas sa mení iba keď je na obrazovke launcher",
+                        ) { vm.openWriteSettingsPermission() }
+                    }
+
+                    Spacer(Modifier.height(18.dp))
                     SectionLabel("Spánková obrazovka")
                     Spacer(Modifier.height(8.dp))
                     Text("Zapnúť po nečinnosti", fontSize = 17.sp)
@@ -201,6 +227,15 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                     )
 
                     Spacer(Modifier.height(8.dp))
+                    ActionRow(
+                        Icons.Rounded.Home,
+                        if (vm.home == null) "Nastaviť domov" else "Domov je nastavený – zmeniť",
+                        if (vm.home == null) "Uloží aktuálnu polohu. Na mape potom uvidíš čas cesty domov."
+                        else "Ťukni, keď si doma, a uloží sa aktuálna poloha",
+                    ) { vm.setHomeHere() }
+                    if (vm.home != null) {
+                        ActionRow(Icons.Rounded.Delete, "Zmazať domov", "Skryje domček a čas cesty domov") { vm.clearHome() }
+                    }
                     ActionRow(
                         Icons.Rounded.Layers,
                         "Čo zobrazovať na mape",
@@ -275,7 +310,7 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                             .padding(10.dp),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("Altea Launcher 2.9.2", fontSize = 12.sp, color = Palette.TextMuted)
+                    Text("Altea Launcher 2.10", fontSize = 12.sp, color = Palette.TextMuted)
                 }
             }
         }
@@ -366,6 +401,23 @@ private fun MapLayersPicker(vm: LauncherViewModel) {
                     if (layer.hint.isNotBlank()) Text(layer.hint, fontSize = 12.sp, color = Palette.TextSecondary)
                 }
             }
+        }
+    }
+}
+
+/** Rad tlačidiel na výber jednej hodnoty (rovnaký štýl ako výber času spánku). */
+@Composable
+private fun <T> ChoiceRow(values: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        values.forEach { v ->
+            val sel = v == selected
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (sel) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.07f))
+                    .clickable { onPick(v) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) { Text(label(v), fontSize = 15.sp) }
         }
     }
 }

@@ -20,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import org.mapsforge.map.reader.MapFile
 import sk.altea.launcher.data.AppInfo
 import sk.altea.launcher.data.CarDataRepository
@@ -155,6 +156,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         mediaAccess = media.hasAccess()
         media.start()
         onLocationPermissionChanged()
+        refreshCanWriteSettings() // po návrate z obrazovky povolení
     }
 
     /** GPS beží ďalej aj keď je otvorená iná aplikácia (kvôli palubnému počítaču). */
@@ -394,6 +396,91 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseMapLayers(v: Set<String>) {
         mapLayers = v
         prefs.mapLayers = v
+    }
+
+    // ---------- jas podľa slnka ----------
+
+    var autoBrightness by mutableStateOf(prefs.autoBrightness)
+        private set
+    var brightDay by mutableIntStateOf(prefs.brightDay)
+        private set
+    var brightNight by mutableIntStateOf(prefs.brightNight)
+        private set
+    /** Smie launcher meniť systémový jas (aj keď je na obrazovke Android Auto / iná aplikácia)? */
+    var canWriteSettings by mutableStateOf(Settings.System.canWrite(app))
+        private set
+
+    fun updateAutoBrightness(v: Boolean) { autoBrightness = v; prefs.autoBrightness = v }
+    fun updateBrightDay(v: Int) { brightDay = v; prefs.brightDay = v }
+    fun updateBrightNight(v: Int) { brightNight = v; prefs.brightNight = v }
+    fun refreshCanWriteSettings() { canWriteSettings = Settings.System.canWrite(ctx) }
+
+    fun openWriteSettingsPermission() = startSafe(
+        Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}")),
+        "Rádio nemá túto obrazovku povolení",
+    )
+
+    /** Želaný jas 0.0–1.0 práve teraz (podľa slnka v mieste, kde si; inak stred SR). */
+    fun brightnessNow(nowMs: Long = System.currentTimeMillis()): Float {
+        val s = speed.state.value
+        val f = SunCalc.dayFactor(nowMs, s.lat ?: 48.7, s.lon ?: 19.7)
+        val pct = brightNight + (brightDay - brightNight) * f
+        return (pct / 100.0).toFloat().coerceIn(0.02f, 1f)
+    }
+
+    // ---------- domov ----------
+
+    /** Domovská poloha (lat, lon) alebo null. */
+    var home by mutableStateOf(prefs.home)
+        private set
+
+    fun setHomeHere() {
+        val s = speed.state.value
+        if (s.lat == null || s.lon == null) {
+            toast("Čakám na GPS polohu – skús to o chvíľu")
+            return
+        }
+        home = s.lat to s.lon
+        prefs.home = home
+        toast("Domov uložený")
+    }
+
+    fun clearHome() {
+        home = null
+        prefs.home = null
+    }
+
+    /** Odhad cesty domov: vzdušná vzdialenosť, odhad po cestách, minúty a smer (° od severu). */
+    data class HomeEstimate(val airKm: Double, val roadKm: Double, val minutes: Int, val bearing: Float)
+
+    fun homeEstimate(lat: Double, lon: Double): HomeEstimate? {
+        val (hLat, hLon) = home ?: return null
+        val res = FloatArray(2)
+        android.location.Location.distanceBetween(lat, lon, hLat, hLon, res)
+        val airKm = res[0] / 1000.0
+        // cesty nejdú vzdušnou čiarou: v meste viac okľúk, na dlhšie trasy menej
+        val roadKm = airKm * if (airKm < 5) 1.4 else 1.25
+        // priemerná rýchlosť z posledných jázd (bez krátkych presunov), inak 50 km/h
+        val recent = car.trips.value.filter { it.distanceM >= 2000 && it.movingMs > 0 }.take(20)
+        val avg = if (recent.isEmpty()) 50.0
+        else (recent.sumOf { it.distanceM } / 1000.0 / (recent.sumOf { it.movingMs } / 3_600_000.0)).coerceIn(25.0, 90.0)
+        val minutes = (roadKm / avg * 60).roundToInt().coerceAtLeast(1)
+        return HomeEstimate(airKm, roadKm, minutes, (res[1] + 360f) % 360f)
+    }
+
+    /** Spustí navigáciu domov v aplikácii z bočného panela (Google Mapy, Waze…), inak v hocijakej mapovej. */
+    fun navigateHome() {
+        val (lat, lon) = home ?: return
+        val pkg = appFor(0)?.packageName
+        val ll = "%.6f,%.6f".format(java.util.Locale.US, lat, lon)
+        val uri = when (pkg) {
+            "com.google.android.apps.maps" -> "google.navigation:q=$ll"
+            "com.waze" -> "https://waze.com/ul?ll=$ll&navigate=yes"
+            else -> "geo:$ll?q=$ll(Domov)"
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+        if (pkg != null && startSafe(Intent(intent).setPackage(pkg), null)) return
+        startSafe(intent, "Nenašla sa aplikácia na navigáciu")
     }
 
     // ---------- deň / noc ----------

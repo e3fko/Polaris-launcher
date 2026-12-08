@@ -57,6 +57,35 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("mapLayers", null)?.toSet()
         set(v) = sp.edit().putStringSet("mapLayers", v).apply()
 
+    // ---------- jas podľa slnka ----------
+    var autoBrightness: Boolean
+        get() = sp.getBoolean("autoBright", false)
+        set(v) = sp.edit().putBoolean("autoBright", v).apply()
+
+    /** Jas cez deň / v noci v percentách. */
+    var brightDay: Int
+        get() = sp.getInt("brightDay", 100)
+        set(v) = sp.edit().putInt("brightDay", v).apply()
+
+    var brightNight: Int
+        get() = sp.getInt("brightNight", 25)
+        set(v) = sp.edit().putInt("brightNight", v).apply()
+
+    // ---------- domov ----------
+    /** Uložená domovská poloha (lat, lon) alebo null. */
+    var home: Pair<Double, Double>?
+        get() = if (sp.contains("homeLat") && sp.contains("homeLon")) {
+            java.lang.Double.longBitsToDouble(sp.getLong("homeLat", 0)) to
+                java.lang.Double.longBitsToDouble(sp.getLong("homeLon", 0))
+        } else null
+        set(v) {
+            val e = sp.edit()
+            if (v == null) e.remove("homeLat").remove("homeLon")
+            else e.putLong("homeLat", java.lang.Double.doubleToRawLongBits(v.first))
+                .putLong("homeLon", java.lang.Double.doubleToRawLongBits(v.second))
+            e.apply()
+        }
+
     // ---------- Android Auto ----------
     var aaApp: String?
         get() = sp.getString("aaApp", null)

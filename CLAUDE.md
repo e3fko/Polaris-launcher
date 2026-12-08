@@ -51,10 +51,16 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
 - Kotlin: funkcia `setX()` koliduje so setterom property `x` (Platform declaration clash) – pomenúvať inak.
 - GPS beží aj keď je launcher na pozadí (palubný počítač), MediaSession sa zastaví v onStop.
 
+- **Jas podľa slnka (v2.10):** `SunCalc.dayFactor` (plynulý prechod ±40 min pri súmraku), slučka v `MainActivity`
+  (každú minútu, beží aj na pozadí). S povolením WRITE_SETTINGS mení systémový jas, inak iba jas okna launchera.
+- **Domov (v2.10):** Prefs `homeLat/homeLon` (Long bity), `vm.homeEstimate` (vzdušne × 1,4/1,25, rýchlosť z jázd),
+  `HomeChip` na mape (ťuk = navigácia cez aplikáciu z bočného panela), domček = Marker v `OfflineMap`.
+- **Štatistiky (v2.10):** záložka v `CarScreen` – km po mesiacoch z histórie jázd + prebiehajúcej jazdy, palivo z tankovaní.
+
 ## Overené / otvorené
 - Funguje: základný launcher, mapa, palubný počítač, spánok, tankovanie, pripomienky, história jázd (na tablete).
 - Hlásené: občasné pády (v2.5) – opravy v2.6–2.7 (refcount šípky, cache), treba overiť cez `adb logcat`.
-- Nápady na ďalej: automatický jas podľa slnka, „kde som zaparkoval“, upozornenie na rýchlosť,
+- Nápady na ďalej: „kde som zaparkoval“, upozornenie na rýchlosť,
   rýchle prepínače (jas/hlasitosť/Wi-Fi/BT), OBD-II cez ELM327 (spotreba, teplota, napätie, chybové kódy),
   napätie batérie z MCU rádia (FYT/SYU – závisí od modelu).
 

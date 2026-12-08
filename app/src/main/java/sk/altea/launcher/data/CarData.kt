@@ -304,6 +304,29 @@ object SunCalc {
         return !isDay
     }
 
+    /**
+     * Koľko je „dňa“: 1.0 = deň, 0.0 = noc, medzi tým plynulý prechod ±[rampMin] minút okolo
+     * východu a západu slnka (súmrak). Používa sa na jas displeja.
+     */
+    fun dayFactor(nowMs: Long, lat: Double, lon: Double, rampMin: Double = 40.0): Double {
+        val cal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = nowMs }
+        val day = cal.get(Calendar.DAY_OF_YEAR)
+        val rise = utcHour(day, lat, lon, true)
+        val set = utcHour(day, lat, lon, false)
+        if (rise == null || set == null) return if (isNight(nowMs, lat, lon)) 0.0 else 1.0
+        val now = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60.0 + cal.get(Calendar.SECOND) / 3600.0
+        val ramp = rampMin / 60.0
+        // vzdialenosť (v hodinách, po kruhu 24 h) od východu a západu
+        fun diff(a: Double, b: Double): Double { var d = (a - b) % 24.0; if (d > 12) d -= 24; if (d < -12) d += 24; return d }
+        val fromRise = diff(now, rise) // > 0 = po východe
+        val toSet = diff(set, now)     // > 0 = pred západom
+        val f = minOf((fromRise + ramp) / (2 * ramp), (toSet + ramp) / (2 * ramp))
+        val isDay = !isNight(nowMs, lat, lon)
+        // mimo prechodov rozhodne isNight (správne aj cez polnoc)
+        return if (kotlin.math.abs(fromRise) > ramp && kotlin.math.abs(toSet) > ramp) (if (isDay) 1.0 else 0.0)
+        else f.coerceIn(0.0, 1.0)
+    }
+
     private fun utcHour(dayOfYear: Int, lat: Double, lon: Double, rising: Boolean): Double? {
         val lngHour = lon / 15.0
         val t = dayOfYear + ((if (rising) 6.0 else 18.0) - lngHour) / 24.0

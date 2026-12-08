@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
@@ -242,6 +243,7 @@ private fun MapCard(vm: LauncherViewModel, gps: GpsState, hasFix: Boolean, onImp
                         onZoomChanged = vm::onMapZoomChanged,
                         modifier = Modifier.fillMaxSize(),
                         layers = vm.mapLayers,
+                        home = vm.home,
                     )
                 }
                 // po 15 s bez dotyku sa mapa vráti na polohu
@@ -255,12 +257,14 @@ private fun MapCard(vm: LauncherViewModel, gps: GpsState, hasFix: Boolean, onImp
             }
         }
 
+        Column(
+            Modifier.align(Alignment.TopStart).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
         // pokyn z navigácie (Google Mapy, Mapy.com, Waze…)
         nav?.let { n ->
             Row(
                 Modifier
-                    .align(Alignment.TopStart)
-                    .padding(16.dp)
                     .widthIn(max = 290.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(Color.Black.copy(alpha = 0.82f))
@@ -277,6 +281,9 @@ private fun MapCard(vm: LauncherViewModel, gps: GpsState, hasFix: Boolean, onImp
                     }
                 }
             }
+        }
+        // cesta domov (ak je nastavený domov a poznáme polohu)
+        HomeChip(vm, gps)
         }
 
         // spánkový režim (hodiny + obrysová mapa)
@@ -311,6 +318,46 @@ private fun reminderWorst(vm: LauncherViewModel): Severity? {
         .filter { it != Severity.OK }
         .maxByOrNull { it.ordinal }
 }
+
+/** „Domov · 12 km · cca 15 min“ so šípkou smeru; ťuknutie spustí navigáciu domov. */
+@Composable
+private fun HomeChip(vm: LauncherViewModel, gps: GpsState) {
+    val lat = gps.lat ?: return
+    val lon = gps.lon ?: return
+    val est = vm.homeEstimate(lat, lon) ?: return
+    if (est.airKm < 0.15) return // si doma
+    val km = if (est.roadKm < 10) String.format(java.util.Locale.forLanguageTag("sk-SK"), "%.1f", est.roadKm)
+    else est.roadKm.roundToInt().toString()
+    val time = if (est.minutes < 60) "${est.minutes} min" else "${est.minutes / 60} h ${est.minutes % 60} min"
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.Black.copy(alpha = 0.82f))
+            .clickable { vm.navigateHome() }
+            .padding(start = 10.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(34.dp).clip(CircleShape).background(HomeGreen),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.Home, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text("Domov · cca $time", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text("asi $km km po cestách", fontSize = 13.sp, color = Palette.TextSecondary)
+        }
+        Spacer(Modifier.width(10.dp))
+        // smer domov (mapa je otočená na sever)
+        Icon(
+            Icons.Rounded.Navigation, "Smer domov", tint = HomeGreen,
+            modifier = Modifier.size(22.dp).rotate(est.bearing),
+        )
+    }
+}
+
+private val HomeGreen = Color(0xFF2E9E5B)
 
 @Composable
 private fun ReminderChip(vm: LauncherViewModel, modifier: Modifier) {

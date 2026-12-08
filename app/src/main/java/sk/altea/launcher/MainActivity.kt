@@ -12,6 +12,8 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +23,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
 import sk.altea.launcher.ui.LauncherRoot
 import sk.altea.launcher.ui.theme.AlteaTheme
@@ -100,6 +104,17 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             LaunchedEffect(vm.fullscreen) { applyFullscreen(vm.fullscreen) }
+            // jas podľa slnka – prepočet každú minútu (beží, aj keď je launcher na pozadí)
+            LaunchedEffect(vm.autoBrightness, vm.brightDay, vm.brightNight, vm.canWriteSettings) {
+                if (!vm.autoBrightness) {
+                    setWindowBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+                    return@LaunchedEffect
+                }
+                while (true) {
+                    applyBrightness(vm.brightnessNow())
+                    delay(60_000)
+                }
+            }
             AlteaTheme(accent = vm.accentColor) {
                 LauncherRoot(
                     vm = vm,
@@ -207,6 +222,30 @@ class MainActivity : ComponentActivity() {
             dev.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.PHONE
         } catch (_: SecurityException) {
             true
+        }
+    }
+
+    /**
+     * S povolením „Zmena systémových nastavení“ nastaví systémový jas (platí aj pre Android Auto a iné
+     * aplikácie), inak aspoň jas okna launchera.
+     */
+    private fun applyBrightness(level: Float) {
+        if (Settings.System.canWrite(this)) {
+            runCatching {
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, (level * 255).roundToInt().coerceIn(1, 255))
+            }
+            setWindowBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+        } else {
+            setWindowBrightness(level)
+        }
+    }
+
+    private fun setWindowBrightness(level: Float) {
+        val lp = window.attributes
+        if (lp.screenBrightness != level) {
+            lp.screenBrightness = level
+            window.attributes = lp
         }
     }
 

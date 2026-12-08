@@ -50,6 +50,8 @@ private class MapHolder(
     val layer: TileRendererLayer,
     /** Aktuálne vykreslené vrstvy detailov (iba hlavná mapa; null = obrysová mapa). */
     var layers: Set<String>?,
+    /** Značka domova (pod šípkou polohy). */
+    val homeMarker: Marker,
 )
 
 /**
@@ -73,6 +75,7 @@ fun OfflineMap(
     modifier: Modifier = Modifier,
     outline: Boolean = false,
     layers: Set<String> = DEFAULT_MAP_LAYERS,
+    home: Pair<Double, Double>? = null,
 ) {
     val context = LocalContext.current
     val currentOnUserMove by rememberUpdatedState(onUserMove)
@@ -128,6 +131,19 @@ fun OfflineMap(
                 holder.marker.latLong = pos
                 holder.marker.isVisible = true
                 holder.marker.requestRedraw()
+            }
+            // domček na mieste domova (pri tmavej mape vopred „od-invertovaný“ ako šípka)
+            if (home != null) {
+                val hb = holder.markerBitmaps.getOrPut(HOME_KEY + if (dark) 1 else 0) { homeBitmap(v.context, dark) }
+                if (holder.homeMarker.bitmap !== hb) {
+                    hb.incrementRefCount()
+                    holder.homeMarker.bitmap = hb
+                }
+                holder.homeMarker.latLong = LatLong(home.first, home.second)
+            }
+            if (holder.homeMarker.isVisible != (home != null)) {
+                holder.homeMarker.isVisible = home != null
+                holder.homeMarker.requestRedraw()
             }
             if (v.model.mapViewPosition.zoomLevel.toInt() != zoom) v.setZoomLevel(zoom.toByte())
             // zmena „Čo zobrazovať na mape“ -> nová téma na tej istej vrstve, staré dlaždice preč
@@ -193,8 +209,17 @@ private fun createHolder(
     }
     view.layerManager.layers.add(layer)
 
-    // šípka polohy
     val bitmaps = HashMap<Int, org.mapsforge.core.graphics.Bitmap>()
+
+    // domov (vrstva pod šípkou polohy, zobrazí sa až keď je domov nastavený)
+    val homeFirst = homeBitmap(context, false)
+    homeFirst.incrementRefCount()
+    bitmaps[HOME_KEY] = homeFirst
+    val homeMarker = Marker(store.boundingBox().centerPoint, homeFirst, 0, 0)
+    homeMarker.isVisible = false
+    view.layerManager.layers.add(homeMarker)
+
+    // šípka polohy
     val first = markerBitmap(context, 0f, false, false)
     first.incrementRefCount()
     bitmaps[0] = first
@@ -223,7 +248,7 @@ private fun createHolder(
         }
     })
 
-    return MapHolder(view, cache, store, marker, bitmaps, layer, if (outline) null else layers)
+    return MapHolder(view, cache, store, marker, bitmaps, layer, if (outline) null else layers, homeMarker)
 }
 
 /** Modrý kruh s bielou šípkou otočenou podľa smeru jazdy. */
@@ -256,6 +281,44 @@ private fun markerBitmap(context: Context, bearing: Float, active: Boolean, dark
     c.drawPath(arrow, p)
 
     // tmavá mapa invertuje celé zobrazenie -> šípku vopred "od-invertujeme", aby ostala modro-biela
+    val out = if (dark) {
+        val inv = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        Canvas(inv).drawBitmap(bmp, 0f, 0f, inversePaint)
+        inv
+    } else bmp
+    return AndroidGraphicFactory.convertToBitmap(BitmapDrawable(context.resources, out))
+}
+
+private const val HOME_KEY = 10_000
+
+/** Zelený kruh s bielym domčekom – značka domova. */
+private fun homeBitmap(context: Context, dark: Boolean): org.mapsforge.core.graphics.Bitmap {
+    val d = context.resources.displayMetrics.density
+    val size = (40 * d).toInt()
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val cx = size / 2f
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    p.color = android.graphics.Color.WHITE
+    c.drawCircle(cx, cx, cx, p)
+    p.color = 0xFF2E9E5B.toInt()
+    c.drawCircle(cx, cx, cx - 3 * d, p)
+    p.color = android.graphics.Color.WHITE
+    val house = Path().apply {
+        moveTo(cx, cx - 9 * d)          // štít strechy
+        lineTo(cx + 9 * d, cx - 1 * d)
+        lineTo(cx + 6.5f * d, cx - 1 * d)
+        lineTo(cx + 6.5f * d, cx + 8 * d)
+        lineTo(cx + 2 * d, cx + 8 * d)
+        lineTo(cx + 2 * d, cx + 2.5f * d) // dvere
+        lineTo(cx - 2 * d, cx + 2.5f * d)
+        lineTo(cx - 2 * d, cx + 8 * d)
+        lineTo(cx - 6.5f * d, cx + 8 * d)
+        lineTo(cx - 6.5f * d, cx - 1 * d)
+        lineTo(cx - 9 * d, cx - 1 * d)
+        close()
+    }
+    c.drawPath(house, p)
     val out = if (dark) {
         val inv = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         Canvas(inv).drawBitmap(bmp, 0f, 0f, inversePaint)

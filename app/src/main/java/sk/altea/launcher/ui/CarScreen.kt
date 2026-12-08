@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FileDownload
@@ -90,7 +91,7 @@ fun severityColor(s: Severity) = when (s) {
 private fun num(v: Double, d: Int) = String.format(SKL, "%.${d}f", v)
 private fun parseNum(s: String): Double? = s.trim().replace(" ", "").replace(',', '.').toDoubleOrNull()
 
-/** Obrazovka „Auto“: tankovanie, pripomienky, história jázd. */
+/** Obrazovka „Auto“: tankovanie, pripomienky, história jázd, štatistiky. */
 @Composable
 fun CarScreen(vm: LauncherViewModel, onExportTrips: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
@@ -112,6 +113,7 @@ fun CarScreen(vm: LauncherViewModel, onExportTrips: () -> Unit) {
                 Triple(0, Icons.Rounded.LocalGasStation, "Tankovanie"),
                 Triple(1, Icons.Rounded.NotificationsActive, "Pripomienky"),
                 Triple(2, Icons.Rounded.Route, "História jázd"),
+                Triple(3, Icons.Rounded.BarChart, "Štatistiky"),
             ).forEach { (i, icon, label) ->
                 val sel = vm.carTab == i
                 Row(
@@ -134,7 +136,8 @@ fun CarScreen(vm: LauncherViewModel, onExportTrips: () -> Unit) {
             when (vm.carTab) {
                 0 -> FuelTab(vm)
                 1 -> RemindersTab(vm)
-                else -> TripsTab(vm, onExportTrips)
+                2 -> TripsTab(vm, onExportTrips)
+                else -> StatsTab(vm)
             }
         }
     }
@@ -505,6 +508,166 @@ private fun TripValue(value: String, label: String, modifier: Modifier, highligh
             color = if (highlight) MaterialTheme.colorScheme.primary else Color.White,
         )
         Text(label, fontSize = 12.sp, color = Palette.TextMuted)
+    }
+}
+
+// ======================================================================= štatistiky
+
+/** Súhrn jedného mesiaca. */
+private data class MonthStat(
+    val year: Int,
+    val month: Int, // 0–11
+    val km: Double,
+    val trips: Int,
+    val liters: Double,
+    val cost: Double,
+    val l100: Double?,
+)
+
+/** Posledných [count] mesiacov (najstarší prvý) – km z histórie jázd + prebiehajúcej jazdy, palivo z tankovaní. */
+private fun monthStats(
+    trips: List<sk.altea.launcher.data.TripRecord>,
+    fuel: List<FuelEntry>,
+    current: sk.altea.launcher.location.TripState,
+    count: Int,
+): List<MonthStat> {
+    val cal = java.util.Calendar.getInstance()
+    fun key(ms: Long): Int {
+        cal.timeInMillis = ms
+        return cal.get(java.util.Calendar.YEAR) * 12 + cal.get(java.util.Calendar.MONTH)
+    }
+    val nowKey = key(System.currentTimeMillis())
+    val tripsBy = trips.groupBy { key(it.startMs) }
+    val fuelBy = fuel.groupBy { key(it.timeMs) }
+    // prebiehajúca jazda ešte nie je v histórii – pripočítame ju k jej mesiacu
+    val curKey = if (current.startWall > 0 && current.distanceM > 0) key(current.startWall) else null
+    return (count - 1 downTo 0).map { back ->
+        val k = nowKey - back
+        val t = tripsBy[k].orEmpty()
+        val f = fuelBy[k].orEmpty()
+        val curKm = if (curKey == k) current.distanceM / 1000.0 else 0.0
+        val full = f.filter { it.consumption != null }
+        val fullKm = full.sumOf { it.km }
+        MonthStat(
+            year = k / 12,
+            month = k % 12,
+            km = t.sumOf { it.distanceM } / 1000.0 + curKm,
+            trips = t.size + if (curKey == k) 1 else 0,
+            liters = f.sumOf { it.liters },
+            cost = f.sumOf { it.price },
+            l100 = if (fullKm >= 20) full.sumOf { it.liters } / fullKm * 100 else null,
+        )
+    }
+}
+
+private val MONTHS = listOf("jan", "feb", "mar", "apr", "máj", "jún", "júl", "aug", "sep", "okt", "nov", "dec")
+private val MONTHS_LONG = listOf(
+    "Január", "Február", "Marec", "Apríl", "Máj", "Jún", "Júl", "August", "September", "Október", "November", "December",
+)
+
+@Composable
+private fun StatsTab(vm: LauncherViewModel) {
+    val trips by vm.car.trips.collectAsState()
+    val fuel by vm.car.fuel.collectAsState()
+    val current by vm.speed.trip.collectAsState()
+    // prebiehajúca jazda mení km stále – prepočet stačí po 100 m
+    val months = remember(trips, fuel, current.startWall, (current.distanceM / 100).toInt()) {
+        monthStats(trips, fuel, current, 12)
+    }
+    val fs = remember(fuel) { CarDataRepository.fuelStats(fuel, System.currentTimeMillis()) }
+    var showCost by remember { mutableStateOf(false) }
+    val thisMonth = months.last()
+    val lastMonth = months[months.size - 2]
+    val year = thisMonth.year
+    val yearStats = months.filter { it.year == year }
+
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        // súhrn
+        Column(Modifier.width(260.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
+            BigStat("Tento mesiac", "${num(thisMonth.km, 0)} km", highlight = true)
+            BigStat("Minulý mesiac", "${num(lastMonth.km, 0)} km")
+            BigStat("Rok $year", "${num(yearStats.sumOf { it.km }, 0)} km · ${yearStats.sumOf { it.trips }} jázd")
+            BigStat("Palivo rok $year", "${num(yearStats.sumOf { it.cost }, 0)} € · ${num(yearStats.sumOf { it.liters }, 0)} l")
+            BigStat("Priemerná spotreba", fs.avgL100?.let { "${num(it, 1)} l/100 km" } ?: "–")
+        }
+        // graf + tabuľka po mesiacoch
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (showCost) "Palivo za posledných 12 mesiacov (€)" else "Najazdené za posledných 12 mesiacov (km)",
+                    fontSize = 16.sp, color = Palette.TextSecondary, modifier = Modifier.weight(1f),
+                )
+                Toggle("Kilometre", !showCost) { showCost = false }
+                Spacer(Modifier.width(8.dp))
+                Toggle("Palivo €", showCost) { showCost = true }
+            }
+            Spacer(Modifier.height(10.dp))
+            MonthBars(
+                values = months.map { if (showCost) it.cost else it.km },
+                labels = months.map { MONTHS[it.month] },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(190.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Panel)
+                    .padding(14.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            val rows = months.asReversed().filter { it.km > 0 || it.liters > 0 }
+            if (rows.isEmpty()) {
+                EmptyHint("Zatiaľ žiadne údaje. Kilometre sa počítajú z jázd (História jázd) a palivo z tankovaní.")
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(rows, key = { it.year * 12 + it.month }) { m ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Panel)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${MONTHS_LONG[m.month]} ${m.year}",
+                                fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(150.dp),
+                            )
+                            TripValue("${num(m.km, 0)} km", "najazdené", Modifier.weight(1f), highlight = true)
+                            TripValue("${m.trips}", "jázd", Modifier.weight(0.7f))
+                            TripValue(if (m.liters > 0) "${num(m.liters, 1)} l" else "–", "natankované", Modifier.weight(1f))
+                            TripValue(if (m.cost > 0) "${num(m.cost, 2)} €" else "–", "za palivo", Modifier.weight(1f))
+                            TripValue(m.l100?.let { "${num(it, 1)} l" } ?: "–", "na 100 km", Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Jednoduchý stĺpcový graf (posledný stĺpec = aktuálny mesiac, zvýraznený). */
+@Composable
+private fun MonthBars(values: List<Double>, labels: List<String>, modifier: Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    val max = values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+        values.forEachIndexed { i, v ->
+            val last = i == values.lastIndex
+            Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                // stĺpec zaberá najviac 70 % výšky, zvyšok je na čísla a popisy
+                Spacer(Modifier.weight((1.0 - v / max * 0.7).toFloat().coerceAtLeast(0.01f)))
+                if (v > 0) Text(num(v, 0), fontSize = 11.sp, color = if (last) Color.White else Palette.TextSecondary, maxLines = 1)
+                Spacer(Modifier.height(3.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth(0.7f)
+                        .weight((v / max * 0.7).toFloat().coerceAtLeast(0.005f))
+                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                        .background(if (last) accent else accent.copy(alpha = 0.4f)),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(labels[i], fontSize = 12.sp, color = if (last) Color.White else Palette.TextMuted, maxLines = 1)
+            }
+        }
     }
 }
 
