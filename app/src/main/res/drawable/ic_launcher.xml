@@ -1,13 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Polaris – ikona pre Android 7 (bez adaptívnych ikon) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp"
-    android:height="48dp"
-    android:viewportWidth="48"
-    android:viewportHeight="48">
-    <path
-        android:fillColor="#FF11161F"
-        android:pathData="M12,2h24a10,10 0 0 1 10,10v24a10,10 0 0 1 -10,10h-24a10,10 0 0 1 -10,-10v-24a10,10 0 0 1 10,-10z" />
-    <path
-        android:fillColor="#FFE0703A"
-        android:fillType="evenOdd"
-        android:pathData="M24,10L36,38h-6l-2.6,-6.2h-6.8L18,38h-6zM22.3,27h3.4L24,22.8z" />
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M26,4h56a22,22 0 0 1 22,22v56a22,22 0 0 1 -22,22h-56a22,22 0 0 1 -22,-22v-56a22,22 0 0 1 22,-22z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="108"
+                android:startColor="#FF1A2130" android:endColor="#FF07090D" />
+        </aapt:attr>
+    </path>
+    <group android:translateX="4" android:translateY="4">
+        <path android:pathData="M20,46a30,30 0 1,0 60,0a30,30 0 1,0 -60,0">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="radial" android:centerX="50" android:centerY="46" android:gradientRadius="30"
+                    android:startColor="#50FFB27A" android:endColor="#00E0703A" />
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#FF9AA3B2" android:pathData="M20.4,20a1.6,1.6 0 1,0 3.2,0a1.6,1.6 0 1,0 -3.2,0M78.8,22a1.2,1.2 0 1,0 2.4,0a1.2,1.2 0 1,0 -2.4,0" />
+        <path android:fillColor="#FF5E6776" android:pathData="M80.6,78a1.4,1.4 0 1,0 2.8,0a1.4,1.4 0 1,0 -2.8,0" />
+        <path android:fillColor="#FFF4F6FA" android:pathData="M50,10L56,40L84,46L56,52L50,62L44,52L16,46L44,40Z" />
+        <path android:fillColor="#FFC9D0DC" android:pathData="M50,10L56,40L50,46ZM84,46L56,52L50,46Z" />
+        <path android:pathData="M50,58L62,88L50,81L38,88Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="38" android:startY="58" android:endX="62" android:endY="88"
+                    android:startColor="#FFFF9A5E" android:endColor="#FFD2582A" />
+            </aapt:attr>
+        </path>
+    </group>
 </vector>

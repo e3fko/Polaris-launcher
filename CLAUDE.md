@@ -1,6 +1,8 @@
-# Altea Launcher – kontext pre Claude Code
+# Polaris (pôvodne Altea Launcher) – kontext pre Claude Code
 
-Android launcher (domovská obrazovka) pre čínske Android rádio v aute **Seat Altea**.
+Android launcher **Polaris** (domovská obrazovka) pre čínske Android rádio v aute **Seat Altea**.
+Názov a logo od v2.13 (hviezda so šípkou, `res/drawable*/ic_launcher*`); balík ostáva `sk.altea.launcher`
+(zmena by rozbila aktualizáciu), priečinok záloh `AlteaZaloha` aj súbory `altea_….zip` zostali kvôli kompatibilite.
 Majiteľ komunikuje po **slovensky** – odpovedaj po slovensky, UI texty sú po slovensky.
 Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odovzdaním.
 

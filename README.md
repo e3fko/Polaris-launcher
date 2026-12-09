@@ -1,4 +1,4 @@
-# Altea Launcher
+# Polaris – launcher pre auto
 
 Moderný tmavý launcher pre Android rádio (9" čínske rádiá FYT / MTCD / Android 7–14).
 Optimalizovaný na šírku – 1024×600 aj 1280×720.
@@ -34,16 +34,16 @@ Tlačidlo **Späť** launcher nikdy nezavrie, tlačidlo **Domov** zavrie zásuvk
 ### Možnosť B – GitHub (bez inštalácie čohokoľvek)
 1. Nahraj priečinok do nového GitHub repozitára.
 2. Záložka **Actions** → workflow *Build APK* sa spustí sám.
-3. Po dobehnutí stiahni artefakt **AlteaLauncher-apk**.
+3. Po dobehnutí stiahni artefakt **Polaris-apk**.
 
 ## 2. Inštalácia do rádia
 1. Skopíruj APK na USB kľúč → v rádiu otvor cez správcu súborov → Inštalovať
    (povoľ inštaláciu z neznámych zdrojov).
-2. Stlač **Domov** → vyber **Altea Launcher** → **Vždy**.
+2. Stlač **Domov** → vyber **Polaris** → **Vždy**.
    Na FYT rádiách: *Nastavenia → Továrenské/Systém → Predvolený launcher* (heslo býva `3368`, `8888` alebo `1617`).
    Alebo v launcheri: Nastavenia → *Predvolený launcher*.
 3. Pri prvom spustení povoľ **polohu** (rýchlomer).
-4. V karte hudby klepni **Povoliť** → zapni *Altea Launcher* v *Prístupe k upozorneniam*.
+4. V karte hudby klepni **Povoliť** → zapni *Polaris* v *Prístupe k upozorneniam*.
 
 ### Ak rádio nemá obrazovku „Prístup k upozorneniam“
 Pripoj rádio k PC cez USB/ADB (alebo cez Wi-Fi ADB) a spusti:

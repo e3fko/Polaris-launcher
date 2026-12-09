@@ -350,7 +350,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun copyCrash() {
         val text = lastCrash ?: return
         val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("Altea Launcher chyba", text))
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Polaris chyba", text))
         toast("Skopírované – vlož to do chatu")
     }
 

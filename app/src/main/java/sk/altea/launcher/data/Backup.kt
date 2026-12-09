@@ -170,7 +170,7 @@ class BackupManager(private val ctx: Context) {
                 zip.closeEntry()
             }
             val info = JSONObject()
-                .put("app", "Altea Launcher")
+                .put("app", APP_NAME)
                 .put("version", runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull())
                 .put("created", now)
             put("info.json", info.toString(2).toByteArray())
@@ -215,13 +215,13 @@ class BackupManager(private val ctx: Context) {
             while (true) {
                 val e = zip.nextEntry ?: break
                 when (e.name) {
-                    "info.json" -> isOurs = JSONObject(zip.readBytes().toString(Charsets.UTF_8)).optString("app") == "Altea Launcher"
+                    "info.json" -> isOurs = JSONObject(zip.readBytes().toString(Charsets.UTF_8)).optString("app") in KNOWN_APPS
                     "cardata.json" -> car = zip.readBytes()
                     "prefs.json" -> prefsJson = zip.readBytes().toString(Charsets.UTF_8)
                 }
             }
         }
-        if (!isOurs || (car == null && prefsJson == null)) return@runCatching "Toto nie je záloha Altea Launchera"
+        if (!isOurs || (car == null && prefsJson == null)) return@runCatching "Toto nie je záloha Polarisu"
         car?.let { bytes ->
             JSONObject(bytes.toString(Charsets.UTF_8)) // overenie, že je to platný JSON
             val f = File(ctx.filesDir, "cardata.json")
@@ -255,6 +255,9 @@ class BackupManager(private val ctx: Context) {
     }.getOrElse { e -> "Obnova sa nepodarila: ${e.message ?: e.javaClass.simpleName}" }
 
     companion object {
+        const val APP_NAME = "Polaris"
+        /** Aj zálohy zo starších verzií (pred premenovaním na Polaris). */
+        private val KNOWN_APPS = setOf(APP_NAME, "Altea Launcher")
         const val DIR_NAME = "AlteaZaloha"
         const val PREFIX = "altea_"
         const val KEEP = 5

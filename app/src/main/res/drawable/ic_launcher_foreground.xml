@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Polaris – Polárka, spodný cíp = medená šípka navigácie. Kreslené v 100×100, zmenšené do bezpečnej zóny 66 dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:pivotX="50" android:pivotY="49" android:scaleX="0.75" android:scaleY="0.75"
+        android:translateX="4" android:translateY="5">
+        <path android:pathData="M20,46a30,30 0 1,0 60,0a30,30 0 1,0 -60,0">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="radial" android:centerX="50" android:centerY="46" android:gradientRadius="30"
+                    android:startColor="#50FFB27A" android:endColor="#00E0703A" />
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#FF9AA3B2" android:pathData="M20.4,20a1.6,1.6 0 1,0 3.2,0a1.6,1.6 0 1,0 -3.2,0M78.8,22a1.2,1.2 0 1,0 2.4,0a1.2,1.2 0 1,0 -2.4,0" />
+        <path android:fillColor="#FF5E6776" android:pathData="M80.6,78a1.4,1.4 0 1,0 2.8,0a1.4,1.4 0 1,0 -2.8,0" />
+        <path android:fillColor="#FFF4F6FA" android:pathData="M50,10L56,40L84,46L56,52L50,62L44,52L16,46L44,40Z" />
+        <path android:fillColor="#FFC9D0DC" android:pathData="M50,10L56,40L50,46ZM84,46L56,52L50,46Z" />
+        <path android:pathData="M50,58L62,88L50,81L38,88Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="38" android:startY="58" android:endX="62" android:endY="88"
+                    android:startColor="#FFFF9A5E" android:endColor="#FFD2582A" />
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

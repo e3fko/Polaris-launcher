@@ -279,7 +279,7 @@ fun SettingsScreen(
                         Icons.Rounded.LocationOn, "Poloha (rýchlomer)",
                         if (vm.locationGranted) "Povolené ✓" else "Nepovolené – klepni pre povolenie",
                     ) { if (vm.locationGranted) vm.openLocationSettings() else onRequestLocation() }
-                    ActionRow(Icons.Rounded.Home, "Predvolený launcher", "Nastav Altea Launcher ako domovskú obrazovku") {
+                    ActionRow(Icons.Rounded.Home, "Predvolený launcher", "Nastav Polaris ako domovskú obrazovku") {
                         vm.openHomeSettings()
                     }
                     ActionRow(Icons.Rounded.Settings, "Systémové nastavenia", "Nastavenia Androidu v rádiu") {
@@ -335,7 +335,7 @@ fun SettingsScreen(
                             .padding(10.dp),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("Altea Launcher 2.12", fontSize = 12.sp, color = Palette.TextMuted)
+                    Text("Polaris 2.13", fontSize = 12.sp, color = Palette.TextMuted)
                 }
             }
         }
