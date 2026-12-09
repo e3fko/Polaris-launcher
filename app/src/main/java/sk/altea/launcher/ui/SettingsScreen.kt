@@ -35,9 +35,12 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -155,6 +158,11 @@ fun SettingsScreen(
                         "Skryje systémové lišty rádia (potiahnutím od okraja sa zobrazia)",
                         vm.fullscreen, vm::updateFullscreen,
                     )
+                    SwitchRow(
+                        "Miesto pre stavový riadok",
+                        "Zapni, iba ak hore niečo prekrýva launcher (na rádiu nechaj vypnuté)",
+                        vm.statusBarSpace, vm::updateStatusBarSpace,
+                    )
 
                     Spacer(Modifier.height(18.dp))
                     SectionLabel("Jas displeja")
@@ -189,6 +197,16 @@ fun SettingsScreen(
                         "Pokračuje aplikácia, ktorá hrala naposledy (Spotify, YouTube Music…)",
                         vm.resumeMusic, vm::updateResumeMusic,
                     )
+                    ActionRow(
+                        Icons.Rounded.MusicNote,
+                        "Hudobná aplikácia",
+                        vm.appFor(1)?.label ?: "Nevybraná – otvorí sa, keď nič nehrá",
+                    ) { vm.pickerSlot = 1 }
+                    ActionRow(
+                        Icons.Rounded.ContentCopy,
+                        "Diagnostika hudby",
+                        "Skopíruje, čo launcher vidí (keď ZLink neukazuje skladbu)",
+                    ) { vm.copyMediaDiagnostics() }
 
                     Spacer(Modifier.height(18.dp))
                     SectionLabel("Spánková obrazovka")
@@ -285,9 +303,14 @@ fun SettingsScreen(
                     ActionRow(Icons.Rounded.Settings, "Systémové nastavenia", "Nastavenia Androidu v rádiu") {
                         vm.openSystemSettings()
                     }
-                    ActionRow(Icons.Rounded.Restore, "Obnoviť panel", "Vráti predvolené aplikácie v bočnom paneli") {
-                        vm.resetDock()
+                    ActionRow(Icons.Rounded.Apps, "Všetky aplikácie", "Zoznam aplikácií nainštalovaných v rádiu") {
+                        vm.screen = Screen.APPS
                     }
+                    ActionRow(
+                        Icons.Rounded.Navigation,
+                        "Navigačná aplikácia",
+                        (vm.appFor(0)?.label ?: "Nevybraná") + " – spustí sa ťuknutím na čas cesty domov",
+                    ) { vm.pickerSlot = 0 }
                     ActionRow(Icons.Rounded.Speed, "Vynulovať palubný počítač", "Alebo podrž kartu palubného počítača") {
                         vm.resetTrip()
                     }
@@ -319,8 +342,8 @@ fun SettingsScreen(
                     SectionLabel("Tipy", Palette.TextSecondary)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "• Podrž ikonu v bočnom paneli a vyber inú aplikáciu.\n" +
-                            "• Mapou posúvaš prstom, navigáciu otvorí modré tlačidlo v bočnom paneli.\n" +
+                        "• Nastavenia otvoríš podržaním hodín v bočnom paneli.\n" +
+                            "• Mapou posúvaš prstom, ťuknutím na hodiny zapneš spánok.\n" +
                             "• Ak rádio nemá obrazovku prístupu k upozorneniam, povoľ ho cez ADB:",
                         fontSize = 14.sp, color = Palette.TextSecondary, lineHeight = 20.sp,
                     )
@@ -335,7 +358,7 @@ fun SettingsScreen(
                             .padding(10.dp),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("Polaris 2.13", fontSize = 12.sp, color = Palette.TextMuted)
+                    Text("Polaris 2.14", fontSize = 12.sp, color = Palette.TextMuted)
                 }
             }
         }

@@ -22,6 +22,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("fullscreen", false)
         set(v) = sp.edit().putBoolean("fullscreen", v).apply()
 
+    /** Odsadenie zhora pre stavový riadok (na rádiu býva skrytý, no hlási miesto -> prázdny pás hore). */
+    var statusBarSpace: Boolean
+        get() = sp.getBoolean("statusBarSpace", false)
+        set(v) = sp.edit().putBoolean("statusBarSpace", v).apply()
+
     var carName: String
         get() = sp.getString("carName", "Seat Altea") ?: "Seat Altea"
         set(v) = sp.edit().putString("carName", v).apply()

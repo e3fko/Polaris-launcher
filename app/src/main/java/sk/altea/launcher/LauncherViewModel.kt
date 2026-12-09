@@ -75,6 +75,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var fullscreen by mutableStateOf(prefs.fullscreen)
         private set
+    var statusBarSpace by mutableStateOf(prefs.statusBarSpace)
+        private set
     var carName by mutableStateOf(prefs.carName)
         private set
     var mediaAccess by mutableStateOf(false)
@@ -150,6 +152,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         // zapamätaj si prehrávač, ktorý hral naposledy (na pokračovanie po naštartovaní)
+        media.projectionPackage = prefs.aaApp?.substringBefore('/')
         media.onPlaying = { pkg -> if (pkg != prefs.lastMediaPkg && pkg != ctx.packageName) prefs.lastMediaPkg = pkg }
     }
 
@@ -754,6 +757,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseAaApp(key: String?) {
         aaApp = key
         prefs.aaApp = key
+        media.projectionPackage = key?.substringBefore('/')
+        media.start()
     }
 
     fun updateAaOnUsb(v: Boolean) {
@@ -815,6 +820,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun updateShowSeconds(v: Boolean) {
         showSeconds = v
         prefs.showSeconds = v
+    }
+
+    fun updateStatusBarSpace(v: Boolean) {
+        statusBarSpace = v
+        prefs.statusBarSpace = v
+    }
+
+    fun copyMediaDiagnostics() {
+        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Polaris hudba", media.diagnostics()))
+        toast("Skopírované – vlož to do chatu")
     }
 
     fun updateFullscreen(v: Boolean) {

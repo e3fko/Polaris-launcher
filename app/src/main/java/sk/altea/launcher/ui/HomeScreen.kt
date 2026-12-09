@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
@@ -80,6 +83,7 @@ import sk.altea.launcher.data.Severity
 import sk.altea.launcher.data.ReminderStatus
 import sk.altea.launcher.data.ReminderKind
 import sk.altea.launcher.data.Reminder
+import sk.altea.launcher.media.MediaState
 import sk.altea.launcher.media.NavInfo
 import sk.altea.launcher.ui.theme.Palette
 import java.util.Calendar
@@ -125,6 +129,7 @@ fun HomeScreen(vm: LauncherViewModel, onImportMap: () -> Unit) {
 
 // ================================================================ bočný panel
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SideRail(vm: LauncherViewModel, now: Long, modifier: Modifier) {
     val cal = Calendar.getInstance().apply { timeInMillis = now }
@@ -134,25 +139,17 @@ private fun SideRail(vm: LauncherViewModel, now: Long, modifier: Modifier) {
     val date = "${DAYS[cal.get(Calendar.DAY_OF_WEEK) - 1]} ${cal.get(Calendar.DAY_OF_MONTH)}.${cal.get(Calendar.MONTH) + 1}."
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        // ťuknutie na hodiny = spánková obrazovka
+        // ťuknutie na hodiny = spánková obrazovka, podržanie = nastavenia (skryté, aby sa nestláčali omylom)
         Column(
-            Modifier.clip(RoundedCornerShape(14.dp)).clickable { vm.goSleep() }.padding(4.dp),
+            Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .combinedClickable(onClick = { vm.goSleep() }, onLongClick = { vm.screen = Screen.SETTINGS })
+                .padding(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(time, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Text(date, fontSize = 13.sp, color = Palette.TextSecondary, maxLines = 1)
         }
-        Spacer(Modifier.height(8.dp))
-
-        RailTile(vm, 0, NavBlue, Icons.Rounded.Navigation)
-        Spacer(Modifier.height(8.dp))
-        RailTile(vm, 1, MusicGreen, Icons.Rounded.MusicNote)
-        Spacer(Modifier.height(8.dp))
-        RailTile(vm, 2, PhoneGreen, Icons.Rounded.Phone)
-        Spacer(Modifier.height(8.dp))
-        RailTile(vm, 3, null, null)
-        Spacer(Modifier.height(8.dp))
-        PlainTile(TileGray, Icons.Rounded.Apps, "Aplikácie") { vm.screen = Screen.APPS }
 
         Spacer(Modifier.weight(1f))
         // Auto: tankovanie, pripomienky, jazdy – bodka = blíži sa termín
@@ -165,36 +162,6 @@ private fun SideRail(vm: LauncherViewModel, now: Long, modifier: Modifier) {
                         .background(severityColor(worst)).border(2.dp, Palette.Bg0, CircleShape)
                 )
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        PlainTile(TileGray, Icons.Rounded.Settings, "Nastavenia") { vm.screen = Screen.SETTINGS }
-    }
-}
-
-/** Dlaždica s aplikáciou – klik spustí, podržanie = výber inej aplikácie. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun RailTile(vm: LauncherViewModel, slot: Int, color: Color?, icon: ImageVector?, size: Dp = 58.dp) {
-    val app = vm.appFor(slot)
-    val shape = RoundedCornerShape(20.dp)
-    Box(
-        Modifier
-            .size(size)
-            .clip(shape)
-            .then(
-                when {
-                    color != null -> Modifier.background(color)
-                    app == null -> Modifier.border(1.5.dp, Palette.TextMuted, shape)
-                    else -> Modifier
-                }
-            )
-            .combinedClickable(onClick = { vm.launchSlot(slot) }, onLongClick = { vm.pickerSlot = slot }),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            icon != null -> Icon(icon, vm.slotName(slot), tint = Color.White, modifier = Modifier.size(30.dp))
-            app != null -> Image(app.icon, app.label, modifier = Modifier.fillMaxSize())
-            else -> Icon(Icons.Rounded.Add, "Pridať", tint = Palette.TextMuted)
         }
     }
 }
@@ -491,6 +458,8 @@ private fun MediaCard(vm: LauncherViewModel, modifier: Modifier) {
         when {
             // bez prístupu k upozorneniam alebo keď nič nehrá: pripomienka, súhrn mesiaca, „Pustiť hudbu“
             !vm.mediaAccess || !st.hasSession -> IdleMediaCard(vm)
+            // hudba z mobilu cez ZLink / Android Auto: iba názov a obrázok, ovláda sa na mobile alebo v ZLinku
+            !st.controllable -> PhoneMediaCard(vm, st)
             else -> {
                 val pos by produceState(0L, st) {
                     while (true) {
@@ -554,6 +523,57 @@ private fun MediaCard(vm: LauncherViewModel, modifier: Modifier) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PhoneMediaCard(vm: LauncherViewModel, st: MediaState) {
+    val accent = MaterialTheme.colorScheme.primary
+    st.art?.let {
+        Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().alpha(0.25f))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(CardBg.copy(alpha = 0.2f), CardBg))))
+    }
+    Column(
+        Modifier.fillMaxSize().clip(RoundedCornerShape(26.dp)).clickable { vm.openMusic() }.padding(18.dp),
+    ) {
+        Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .sizeIn(maxWidth = 150.dp, maxHeight = 150.dp)
+                    .fillMaxHeight()
+                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White.copy(alpha = 0.06f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                val art = st.art
+                if (art != null) Image(art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                else Icon(Icons.Rounded.MusicNote, null, tint = accent, modifier = Modifier.size(48.dp))
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    st.title.ifBlank { "Hudba z mobilu" }, fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 25.sp,
+                )
+                if (st.artist.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        st.artist, fontSize = 16.sp, color = Palette.TextSecondary,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.PhoneAndroid, null, tint = accent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "Z mobilu" + (st.appLabel.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                fontSize = 14.sp, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

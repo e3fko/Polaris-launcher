@@ -36,7 +36,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -112,7 +114,10 @@ fun LauncherRoot(
                 drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.10f), Color.Transparent), c2, r2), r2, c2)
             },
     ) {
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        // Rádio má stavový riadok skrytý, no aj tak hlási jeho výšku -> bez tejto úpravy ostal hore prázdny pás.
+        val insets = if (vm.statusBarSpace) WindowInsets.safeDrawing
+        else WindowInsets.safeDrawing.exclude(WindowInsets.statusBars)
+        Box(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
             HomeScreen(vm, onImportMap)
 
             AnimatedVisibility(

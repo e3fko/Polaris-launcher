@@ -70,6 +70,18 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   Spúšťa sa 20 s po štarte + každých 10 min, pri `onStart` a pri `MEDIA_MOUNTED`. Obnova zo ZIP → reštart procesu.
   Log tag `AlteaBackup`. Emulátor: USB kľúč simuluje `adb shell sm set-virtual-disk true` + `sm partition disk:X public`;
   prehliadač dokumentov v emulátore ignoruje ťuknutia na položky → ovládať klávesmi (TAB/šípky/ENTER).
+- **v2.14 (podľa skúsenosti z auta):** hore bol prázdny pás – rádio má stavový riadok skrytý, no hlási jeho výšku;
+  `LauncherRoot` preto odsadzuje `safeDrawing` **bez** `statusBars` (voľba Prefs `statusBarSpace`, predvolene vyp.).
+  Bočný panel bez aplikácií (iba hodiny + Auto); **nastavenia = podržanie hodín** (ťuk = spánok). Aplikácie,
+  navigačná (slot 0) a hudobná (slot 1) aplikácia sa vyberajú v Nastaveniach.
+- **Hudba cez ZLink (v2.14):** ZLink/Android Auto prijímač nedáva názov skladby do MediaSession („neznámy zdroj“).
+  `MediaListenerService` zbiera hudobné upozornenia (`MediaNotifs`: projekčné appky podľa názvu balíka
+  `isProjectionApp` alebo zvolená AA appka, EXTRA_MEDIA_SESSION, CATEGORY_TRANSPORT) – názov, text, veľká ikona,
+  token relácie. `MediaRepository` vyberá reláciu podľa skóre (hrá + má názov), zástupné názvy („Unknown“, „Neznámy…“)
+  ignoruje, chýbajúci názov/obrázok doplní z upozornenia, inak z broadcastu `metachanged`. Pri projekcii
+  `MediaState.controllable = false` → `PhoneMediaCard` (obrázok + názov, bez tlačidiel). Nastavenia → „Diagnostika
+  hudby“ skopíruje, čo launcher vidí (relácie, metadáta, upozornenia). Log tag `PolarisMedia`.
+  Test v emulátore: Prefs `aaApp` = `com.android.shell` a `cmd notification post -S media -t 'Názov' -I file:///data/local/tmp/art.png tag 'Interpret'`.
 - **Strata GPS:** `SpeedRepository` po 5,5 s bez polohy nastaví `fixLost` + rýchlosť 0 (každá obrazovka sa prekreslí).
 - Emulátor: GNSS HAL opakuje posledný `geo fix` každú sekundu – stratu signálu simuluj
   `adb shell cmd location set-location-enabled false`. Rýchlosť: `geo fix lon lat alt sats uzly`.
