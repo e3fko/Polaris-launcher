@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +24,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import org.mapsforge.map.reader.MapFile
 import sk.altea.launcher.data.AppInfo
+import sk.altea.launcher.data.BackupManager
 import sk.altea.launcher.data.CarDataRepository
 import sk.altea.launcher.data.FuelEntry
 import sk.altea.launcher.data.Reminder
@@ -233,6 +235,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             // prvé spustenie launchera krátko po zapnutí rádia = auto práve naštartovalo
             // (nie po aktualizácii launchera ani keď ho systém reštartoval)
             if (android.os.SystemClock.elapsedRealtime() < 5 * 60_000L) scheduleMusicResume()
+            // denná záloha na USB: chvíľu po štarte (kým sa pripojí kľúč), potom kontrola každých 10 min
+            // (zachytí aj prechod cez polnoc); pripojenie kľúča rieši aj MainActivity (MEDIA_MOUNTED)
+            viewModelScope.launch {
+                delay(20_000)
+                while (true) {
+                    maybeBackup()
+                    delay(10 * 60_000L)
+                }
+            }
+        } else {
+            maybeBackup() // návrat na launcher (napr. z Android Auto) – ak sa medzitým zmenil deň
         }
         onLocationPermissionChanged()
         refreshCanWriteSettings() // po návrate z obrazovky povolení
@@ -615,29 +628,114 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
-                    val df = java.text.SimpleDateFormat("d.M.yyyy", java.util.Locale.forLanguageTag("sk-SK"))
-                    val tf = java.text.SimpleDateFormat("HH:mm", java.util.Locale.forLanguageTag("sk-SK"))
-                    fun n(v: Double, d: Int) = String.format(java.util.Locale.forLanguageTag("sk-SK"), "%.${d}f", v)
-                    fun gps(lat: Double?, lon: Double?) =
-                        if (lat != null && lon != null) String.format(java.util.Locale.US, "%.5f %.5f", lat, lon) else ""
-                    val sb = StringBuilder("\uFEFF")
-                    sb.append("Dátum;Začiatok;Koniec;Km;Čas jazdy (min);Priemer km/h;Max km/h;Štart GPS;Cieľ GPS\n")
-                    car.trips.value.reversed().forEach { t ->
-                        sb.append(df.format(java.util.Date(t.startMs))).append(';')
-                            .append(tf.format(java.util.Date(t.startMs))).append(';')
-                            .append(tf.format(java.util.Date(t.endMs))).append(';')
-                            .append(n(t.distanceM / 1000.0, 1)).append(';')
-                            .append(t.movingMs / 60_000L).append(';')
-                            .append(n(t.avgKmh, 0)).append(';')
-                            .append(n(t.maxKmh.toDouble(), 0)).append(';')
-                            .append(gps(t.startLat, t.startLon)).append(';')
-                            .append(gps(t.endLat, t.endLon)).append('\n')
-                    }
-                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(sb.toString().toByteArray(Charsets.UTF_8)) }
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(tripsCsv().toByteArray(Charsets.UTF_8)) }
                         ?: error("no stream")
                 }.isSuccess
             }
             toast(if (ok) "Kniha jázd uložená" else "Export sa nepodaril")
+        }
+    }
+
+    /** Kniha jázd ako CSV (bodkočiarky, slovenské čísla – otvorí sa priamo v Exceli). */
+    private fun tripsCsv(): String {
+        val df = java.text.SimpleDateFormat("d.M.yyyy", java.util.Locale.forLanguageTag("sk-SK"))
+        val tf = java.text.SimpleDateFormat("HH:mm", java.util.Locale.forLanguageTag("sk-SK"))
+        fun n(v: Double, d: Int) = String.format(java.util.Locale.forLanguageTag("sk-SK"), "%.${d}f", v)
+        fun gps(lat: Double?, lon: Double?) =
+            if (lat != null && lon != null) String.format(java.util.Locale.US, "%.5f %.5f", lat, lon) else ""
+        val sb = StringBuilder("﻿")
+        sb.append("Dátum;Začiatok;Koniec;Km;Čas jazdy (min);Priemer km/h;Max km/h;Štart GPS;Cieľ GPS\n")
+        car.trips.value.reversed().forEach { t ->
+            sb.append(df.format(java.util.Date(t.startMs))).append(';')
+                .append(tf.format(java.util.Date(t.startMs))).append(';')
+                .append(tf.format(java.util.Date(t.endMs))).append(';')
+                .append(n(t.distanceM / 1000.0, 1)).append(';')
+                .append(t.movingMs / 60_000L).append(';')
+                .append(n(t.avgKmh, 0)).append(';')
+                .append(n(t.maxKmh.toDouble(), 0)).append(';')
+                .append(gps(t.startLat, t.startLon)).append(';')
+                .append(gps(t.endLat, t.endLon)).append('\n')
+        }
+        return sb.toString()
+    }
+
+    // ---------- záloha na USB ----------
+
+    private val backup = BackupManager(app)
+
+    var backupEnabled by mutableStateOf(backup.prefs.enabled)
+        private set
+    var backupTarget by mutableStateOf(backup.prefs.treeUri?.let { backup.prefs.treeName })
+        private set
+    var backupLastMs by mutableLongStateOf(backup.prefs.lastMs)
+        private set
+    var backupError by mutableStateOf(backup.prefs.lastError)
+        private set
+    var backupRunning by mutableStateOf(false)
+        private set
+    /** Zálohy na kľúči (najnovšia prvá); null = kľúč nie je pripojený / nevybraný. */
+    var backupList by mutableStateOf<List<String>?>(null)
+        private set
+
+    fun updateBackupEnabled(v: Boolean) {
+        backupEnabled = v
+        backup.prefs.enabled = v
+        if (v) maybeBackup()
+    }
+
+    /** Používateľ vybral priečinok na USB kľúči. */
+    fun setBackupTarget(uri: Uri) {
+        backupTarget = backup.setTree(uri)
+        backupError = ""
+        backupNow(manual = true)
+    }
+
+    /** Ručné „Zálohovať teraz“ (prepíše dnešnú zálohu). */
+    fun backupNow(manual: Boolean = true) {
+        if (backupRunning) return
+        viewModelScope.launch {
+            backupRunning = true
+            val err = withContext(Dispatchers.IO) { backup.backupNow(tripsCsv()) }
+            backupRunning = false
+            backupLastMs = backup.prefs.lastMs
+            backupError = err ?: ""
+            refreshBackupList()
+            android.util.Log.i(BACKUP_TAG, if (err == null) "záloha hotová" else "záloha zlyhala: $err")
+            if (manual) toast(err ?: "Záloha uložená na USB kľúč")
+        }
+    }
+
+    /** Automatická denná záloha – iba ak dnes ešte nebola a kľúč je pripojený. */
+    fun maybeBackup() {
+        if (backupRunning || !backup.isDue()) return
+        viewModelScope.launch {
+            val available = withContext(Dispatchers.IO) { backup.isAvailable() }
+            if (available) backupNow(manual = false)
+        }
+    }
+
+    fun refreshBackupList() {
+        viewModelScope.launch {
+            backupList = withContext(Dispatchers.IO) { if (backup.isAvailable()) backup.list() else null }
+        }
+    }
+
+    /** Obnova zo ZIP zálohy – po úspechu sa launcher reštartuje. */
+    fun restoreBackup(uri: Uri) {
+        viewModelScope.launch {
+            speed.stop() // nech GPS neprepíše obnovené počítadlá
+            val err = withContext(Dispatchers.IO) { backup.restore(uri) }
+            if (err != null) {
+                speed.start()
+                toast(err)
+                return@launch
+            }
+            toast("Záloha obnovená – launcher sa reštartuje")
+            delay(1_200)
+            val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
+                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            if (i != null) ctx.startActivity(i)
+            android.os.Process.killProcess(android.os.Process.myPid())
         }
     }
 
@@ -763,6 +861,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val MUSIC_TAG = "AlteaMusic"
+        const val BACKUP_TAG = "AlteaBackup"
         const val MIN_ZOOM = 10
         const val MAX_ZOOM = 19
     }

@@ -50,6 +50,25 @@ class MainActivity : ComponentActivity() {
     private val tripExport =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> uri?.let { vm.exportTrips(it) } }
 
+    /** Výber priečinka na USB kľúči pre dennú zálohu (trvalé povolenie zápisu). */
+    private val backupTreePicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setBackupTarget(it) } }
+
+    /** Výber ZIP zálohy na obnovu. */
+    private val restorePicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.restoreBackup(it) } }
+
+    /** Zasunutý USB kľúč -> denná záloha (ak dnes ešte nebola). */
+    private val mediaReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_MEDIA_MOUNTED) {
+                window.decorView.postDelayed({ vm.maybeBackup(); vm.refreshBackupList() }, 3_000)
+            } else {
+                vm.refreshBackupList()
+            }
+        }
+    }
+
     /** Android 12+: povolenie čítať, aké Bluetooth zariadenie sa pripojilo. */
     private val btPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -116,6 +135,14 @@ class MainActivity : ComponentActivity() {
         }
         ContextCompat.registerReceiver(this, screenReceiver, screenFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
+        val mediaFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_MEDIA_MOUNTED)
+            addAction(Intent.ACTION_MEDIA_EJECT)
+            addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+            addDataScheme("file")
+        }
+        ContextCompat.registerReceiver(this, mediaReceiver, mediaFilter, ContextCompat.RECEIVER_EXPORTED)
+
         if (!vm.speed.hasPermission()) requestLocation()
 
         setContent {
@@ -138,6 +165,8 @@ class MainActivity : ComponentActivity() {
                     onImportMap = ::pickMap,
                     onExportTrips = ::exportTrips,
                     onEnableBt = ::enableBt,
+                    onPickBackupDir = ::pickBackupDir,
+                    onRestoreBackup = ::pickRestore,
                 )
             }
         }
@@ -164,6 +193,7 @@ class MainActivity : ComponentActivity() {
         runCatching { unregisterReceiver(packageReceiver) }
         runCatching { unregisterReceiver(phoneReceiver) }
         runCatching { unregisterReceiver(screenReceiver) }
+        runCatching { unregisterReceiver(mediaReceiver) }
         super.onDestroy()
     }
 
@@ -188,6 +218,22 @@ class MainActivity : ComponentActivity() {
     private fun exportTrips() {
         try {
             tripExport.launch("kniha_jazd.csv")
+        } catch (_: Exception) {
+            vm.toast("Rádio nemá prehliadač súborov")
+        }
+    }
+
+    private fun pickBackupDir() {
+        try {
+            backupTreePicker.launch(null)
+        } catch (_: Exception) {
+            vm.toast("Rádio nemá prehliadač súborov")
+        }
+    }
+
+    private fun pickRestore() {
+        try {
+            restorePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
         } catch (_: Exception) {
             vm.toast("Rádio nemá prehliadač súborov")
         }

@@ -61,6 +61,8 @@ fun LauncherRoot(
     onImportMap: () -> Unit,
     onExportTrips: () -> Unit,
     onEnableBt: () -> Unit,
+    onPickBackupDir: () -> Unit,
+    onRestoreBackup: () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
 
@@ -150,7 +152,7 @@ fun LauncherRoot(
                 enter = fadeIn() + slideInVertically { it / 10 },
                 exit = fadeOut() + slideOutVertically { it / 10 },
             ) {
-                SettingsScreen(vm, onRequestLocation, onImportMap, onEnableBt)
+                SettingsScreen(vm, onRequestLocation, onImportMap, onEnableBt, onPickBackupDir, onRestoreBackup)
             }
         }
 

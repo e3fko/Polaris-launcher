@@ -24,7 +24,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.SettingsBackupRestore
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Delete
@@ -46,6 +49,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,11 +66,20 @@ import androidx.compose.ui.unit.sp
 import sk.altea.launcher.AA_SLOT
 import sk.altea.launcher.LauncherViewModel
 import sk.altea.launcher.Screen
+import sk.altea.launcher.data.BackupManager
 import sk.altea.launcher.ui.theme.Accents
 import sk.altea.launcher.ui.theme.Palette
 
 @Composable
-fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImportMap: () -> Unit, onEnableBt: () -> Unit) {
+fun SettingsScreen(
+    vm: LauncherViewModel,
+    onRequestLocation: () -> Unit,
+    onImportMap: () -> Unit,
+    onEnableBt: () -> Unit,
+    onPickBackupDir: () -> Unit,
+    onRestoreBackup: () -> Unit,
+) {
+    LaunchedEffect(Unit) { vm.refreshBackupList() }
     // podstránka „Čo zobrazovať na mape“
     var layersOpen by rememberSaveable { mutableStateOf(false) }
     val leftScroll = rememberScrollState() // mimo podstránky, aby sa po návrate zachovalo posunutie
@@ -279,6 +292,9 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                         vm.resetTrip()
                     }
                     Spacer(Modifier.height(14.dp))
+                    BackupSection(vm, onPickBackupDir, onRestoreBackup)
+
+                    Spacer(Modifier.height(14.dp))
                     SectionLabel("Android Auto")
                     Spacer(Modifier.height(6.dp))
                     ActionRow(
@@ -319,11 +335,56 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestLocation: () -> Unit, onImpor
                             .padding(10.dp),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("Altea Launcher 2.11", fontSize = 12.sp, color = Palette.TextMuted)
+                    Text("Altea Launcher 2.12", fontSize = 12.sp, color = Palette.TextMuted)
                 }
             }
         }
     }
+}
+
+/** Denná záloha na USB kľúč (5 posledných dní) + obnova. */
+@Composable
+private fun BackupSection(vm: LauncherViewModel, onPickBackupDir: () -> Unit, onRestoreBackup: () -> Unit) {
+    SectionLabel("Záloha na USB kľúč")
+    Spacer(Modifier.height(4.dp))
+    SwitchRow(
+        "Denná záloha",
+        "Raz denne uloží jazdy, tankovanie, pripomienky a nastavenia. Drží ${BackupManager.KEEP} posledných dní.",
+        vm.backupEnabled, vm::updateBackupEnabled,
+    )
+    ActionRow(
+        Icons.Rounded.Usb,
+        if (vm.backupTarget == null) "Vybrať USB kľúč" else "USB kľúč: ${vm.backupTarget}",
+        if (vm.backupTarget == null) "Otvor USB kľúč, vytvor priečinok AlteaZaloha, otvor ho a ťukni „Použiť tento priečinok“"
+        else "Ťukni pre výber iného kľúča / priečinka",
+    ) { onPickBackupDir() }
+    if (vm.backupTarget != null) {
+        val df = java.text.SimpleDateFormat("d.M.yyyy HH:mm", java.util.Locale.forLanguageTag("sk-SK"))
+        val status = when {
+            vm.backupRunning -> "Zálohujem…"
+            vm.backupError.isNotEmpty() -> "⚠ ${vm.backupError}"
+            vm.backupLastMs > 0 -> "Posledná záloha: ${df.format(java.util.Date(vm.backupLastMs))}"
+            else -> "Ešte nezálohované"
+        }
+        ActionRow(Icons.Rounded.Backup, "Zálohovať teraz", status) { vm.backupNow() }
+        val list = vm.backupList
+        Text(
+            when {
+                list == null -> "USB kľúč nie je pripojený"
+                list.isEmpty() -> "Na kľúči zatiaľ nie sú zálohy"
+                else -> "Na kľúči (${list.size}/${BackupManager.KEEP}): " +
+                    list.joinToString(", ") { it.removePrefix(BackupManager.PREFIX).removeSuffix(".zip").split('-').let { p -> "${p[2].toInt()}.${p[1].toInt()}." } }
+            },
+            fontSize = 13.sp, color = Palette.TextSecondary,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+        Spacer(Modifier.height(4.dp))
+    }
+    ActionRow(
+        Icons.Rounded.SettingsBackupRestore,
+        "Obnoviť zo zálohy",
+        "Vyber súbor altea_….zip z priečinka ${BackupManager.DIR_NAME} – prepíše súčasné dáta",
+    ) { onRestoreBackup() }
 }
 
 /** Podstránka nastavení: zaškrtávacie políčka, čo sa má na hlavnej mape zobrazovať. */

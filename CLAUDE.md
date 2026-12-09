@@ -60,6 +60,14 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
 - **Hudba po naštartovaní (v2.11):** prvý `onStart` do 5 min od bootu alebo rozsvietenie displeja po ≥ 60 s tme
   (ACC) -> po 5 s `media.resume(lastMediaPkg)` (MEDIA_BUTTON priamo prehrávaču), potom `systemPlayKey()`
   (AudioManager.dispatchMediaKeyEvent). Log tag `AlteaMusic`. Posledný prehrávač v Prefs `lastMediaPkg`.
+- **Záloha na USB (v2.12):** `data/Backup.kt` (`BackupManager`, nastavenia v samostatných prefs `altea_backup` –
+  obnova ich neprepíše). Priečinok na kľúči sa vyberá cez SAF `OpenDocumentTree` (trvalé povolenie); Android 11+
+  nedovolí vybrať koreň kľúča → používateľ vytvorí/vyberie priečinok `AlteaZaloha` (ak sa vybraný priečinok tak volá,
+  zálohy idú priamo doň, inak do podpriečinka). Raz denne `altea_RRRR-MM-DD.zip` (cardata.json, prefs.json z
+  `altea_launcher` + `altea_trip`, kniha_jazd.csv), zapisuje sa cez `.tmp` + premenovanie, ponechá 5 najnovších.
+  Spúšťa sa 20 s po štarte + každých 10 min, pri `onStart` a pri `MEDIA_MOUNTED`. Obnova zo ZIP → reštart procesu.
+  Log tag `AlteaBackup`. Emulátor: USB kľúč simuluje `adb shell sm set-virtual-disk true` + `sm partition disk:X public`;
+  prehliadač dokumentov v emulátore ignoruje ťuknutia na položky → ovládať klávesmi (TAB/šípky/ENTER).
 - **Strata GPS:** `SpeedRepository` po 5,5 s bez polohy nastaví `fixLost` + rýchlosť 0 (každá obrazovka sa prekreslí).
 - Emulátor: GNSS HAL opakuje posledný `geo fix` každú sekundu – stratu signálu simuluj
   `adb shell cmd location set-location-enabled false`. Rýchlosť: `geo fix lon lat alt sats uzly`.
