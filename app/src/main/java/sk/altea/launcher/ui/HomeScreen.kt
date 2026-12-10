@@ -457,7 +457,7 @@ private fun MediaCard(vm: LauncherViewModel, modifier: Modifier) {
     Box(modifier.clip(RoundedCornerShape(26.dp)).background(CardBg)) {
         when {
             // bez prístupu k upozorneniam alebo keď nič nehrá: pripomienka, súhrn mesiaca, „Pustiť hudbu“
-            !vm.mediaAccess || !st.hasSession -> IdleMediaCard(vm)
+            (!vm.mediaAccess && !st.fromPhone) || !st.hasSession -> IdleMediaCard(vm)
             // hudba z mobilu cez ZLink / Android Auto: iba názov a obrázok, ovláda sa na mobile alebo v ZLinku
             !st.controllable -> PhoneMediaCard(vm, st)
             else -> {

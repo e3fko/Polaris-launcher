@@ -102,6 +102,11 @@ class Prefs(context: Context) {
             e.apply()
         }
 
+    /** Prijímať skladbu z mobilu (doplnok Polaris Addon cez Wi-Fi). */
+    var phoneLink: Boolean
+        get() = sp.getBoolean("phoneLink", true)
+        set(v) = sp.edit().putBoolean("phoneLink", v).apply()
+
     // ---------- Android Auto ----------
     var aaApp: String?
         get() = sp.getString("aaApp", null)

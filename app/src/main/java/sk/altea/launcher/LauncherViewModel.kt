@@ -154,6 +154,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         // zapamätaj si prehrávač, ktorý hral naposledy (na pokračovanie po naštartovaní)
         media.projectionPackage = prefs.aaApp?.substringBefore('/')
         media.onPlaying = { pkg -> if (pkg != prefs.lastMediaPkg && pkg != ctx.packageName) prefs.lastMediaPkg = pkg }
+        // skladba z mobilu (Polaris Addon) – beží stále, aj keď je na popredí Android Auto
+        if (prefs.phoneLink) sk.altea.launcher.media.PhoneLink.start(ctx)
+    }
+
+    var phoneLink by mutableStateOf(prefs.phoneLink)
+        private set
+
+    fun updatePhoneLink(v: Boolean) {
+        phoneLink = v
+        prefs.phoneLink = v
+        if (v) sk.altea.launcher.media.PhoneLink.start(ctx) else sk.altea.launcher.media.PhoneLink.stop()
     }
 
     // ---------- hudba po naštartovaní ----------
@@ -265,6 +276,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        sk.altea.launcher.media.PhoneLink.stop()
         media.stop()
         speed.stop()
     }
@@ -322,6 +334,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openMusic() {
+        // hudba z mobilu -> aplikácia Android Auto (ZLink), ak je vybraná
+        if (media.state.value.fromPhone) {
+            val aa = aaAppInfo()
+            if (aa != null && AppRepository.launch(ctx, aa)) return
+        }
         if (!media.openPlayer()) launchSlot(1)
     }
 

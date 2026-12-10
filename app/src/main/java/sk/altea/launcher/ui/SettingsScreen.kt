@@ -52,6 +52,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -202,6 +204,22 @@ fun SettingsScreen(
                         "Hudobná aplikácia",
                         vm.appFor(1)?.label ?: "Nevybraná – otvorí sa, keď nič nehrá",
                     ) { vm.pickerSlot = 1 }
+                    SwitchRow(
+                        "Skladba z mobilu (Polaris Addon)",
+                        "Aplikácia v mobile posiela cez Wi-Fi, čo hrá na Spotify – keď ZLink názov neukáže",
+                        vm.phoneLink, vm::updatePhoneLink,
+                    )
+                    if (vm.phoneLink) {
+                        val link by sk.altea.launcher.media.PhoneLink.status.collectAsState()
+                        val ips = remember(link) { sk.altea.launcher.media.PhoneLink.localAddresses() }
+                        Text(
+                            (if (link.clients.isEmpty()) "Čaká na mobil" else "Pripojený: " + link.clients.joinToString()) +
+                                (link.error?.let { " · chyba: $it" } ?: "") +
+                                "\nIP rádia: " + ips.joinToString().ifEmpty { "žiadna sieť" },
+                            fontSize = 13.sp, color = Palette.TextSecondary,
+                            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+                        )
+                    }
                     ActionRow(
                         Icons.Rounded.ContentCopy,
                         "Diagnostika hudby",

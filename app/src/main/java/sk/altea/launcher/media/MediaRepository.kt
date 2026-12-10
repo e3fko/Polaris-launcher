@@ -38,6 +38,8 @@ data class MediaState(
     val appLabel: String = "",
     /** false = hudba ide cez ZLink / Android Auto z mobilu – tlačidlá prehrávania sa skryjú. */
     val controllable: Boolean = true,
+    /** Údaje poslal doplnok Polaris Addon z mobilu (ovládanie ide späť do mobilu). */
+    val fromPhone: Boolean = false,
 )
 
 /** Skladba z rozhlasového oznámenia „metachanged“ (niektoré prehrávače a prijímače ho posielajú). */
@@ -107,8 +109,12 @@ class MediaRepository(private val context: Context) {
             runCatching { ContextCompat.registerReceiver(context, metaReceiver, f, ContextCompat.RECEIVER_EXPORTED) }
                 .onSuccess { receiverRegistered = true }
         }
+        // skladba z mobilu (Polaris Addon) – funguje aj bez prístupu k upozorneniam
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { sc ->
+            sc.launch { PhoneLink.track.collect { publish() } }
+        }
         if (!hasAccess()) {
-            _state.value = MediaState()
+            publish()
             return
         }
         val msm = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return
@@ -120,9 +126,7 @@ class MediaRepository(private val context: Context) {
             _state.value = MediaState()
         }
         // hudobné upozornenia (ZLink) -> doplnenie názvu skladby / prepnutie na reláciu z upozornenia
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { sc ->
-            sc.launch { MediaNotifs.state.collect { refresh() } }
-        }
+        scope?.launch { MediaNotifs.state.collect { refresh() } }
     }
 
     fun stop() {
@@ -194,6 +198,15 @@ class MediaRepository(private val context: Context) {
         val pb = c?.playbackState
         val notifs = MediaNotifs.state.value
 
+        // mobil cez Polaris Addon má prednosť, pokiaľ na rádiu nehrá vlastný prehrávač (FM, USB…)
+        val phone = PhoneLink.track.value
+        val localPlaying = c != null && !isProjectionApp(pkg, projectionPackage) &&
+            pb?.state.let { it == PlaybackState.STATE_PLAYING || it == PlaybackState.STATE_BUFFERING }
+        if (phone != null && !localPlaying) {
+            publishPhone(phone)
+            return
+        }
+
         var title = metaTitle(md)
         var artist = metaArtist(md)
         var bmp: Bitmap? = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
@@ -259,6 +272,22 @@ class MediaRepository(private val context: Context) {
         logOnce("zdroj=$p ($pkg) projekcia=$projection názov='$title' interpret='$artist' obrázok=${art != null}")
     }
 
+    private fun publishPhone(t: PhoneTrack) {
+        _state.value = MediaState(
+            hasSession = true,
+            title = t.title,
+            artist = t.artist,
+            art = t.art,
+            isPlaying = t.playing,
+            durationMs = t.durationMs,
+            packageName = t.pkg,
+            appLabel = "${t.app} · mobil",
+            controllable = true,
+            fromPhone = true,
+        )
+        logOnce("mobil ${t.device}: ${t.app} '${t.title}' / '${t.artist}' hrá=${t.playing} obrázok=${t.art != null}")
+    }
+
     private fun logOnce(msg: String) {
         if (msg != lastLog) {
             lastLog = msg
@@ -315,7 +344,22 @@ class MediaRepository(private val context: Context) {
         broadcastMeta?.let { appendLine(); appendLine("Oznámenie metachanged: '${it.title}' / '${it.artist}' hrá=${it.playing}") }
         appendLine()
         val s = state.value
-        appendLine("Zobrazené: ${s.appLabel} '${s.title}' / '${s.artist}' obrázok=${s.art != null} ovládanie=${s.controllable}")
+        appendLine("Zobrazené: ${s.appLabel} '${s.title}' / '${s.artist}' obrázok=${s.art != null} ovládanie=${s.controllable} z mobilu=${s.fromPhone}")
+        appendLine()
+        append(PhoneLink.diagnostics())
+        appendLine()
+        appendLine("Všetky upozornenia:")
+        append(MediaNotifs.dumpAll())
+        appendLine()
+        appendLine("Nainštalované projekčné aplikácie:")
+        val launchable = runCatching {
+            context.packageManager.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0,
+            ).map { it.activityInfo.packageName }.distinct()
+        }.getOrElse { emptyList() }
+        val proj = launchable.filter { isProjectionApp(it, projectionPackage) }
+        if (proj.isEmpty()) appendLine("  (žiadna podľa názvu) – všetky: ${launchable.sorted().joinToString()}")
+        else proj.forEach { appendLine("• $it (${labelFor(it)})") }
     }
 
     private fun labelFor(pkg: String): String = labelCache.getOrPut(pkg) {
@@ -343,6 +387,10 @@ class MediaRepository(private val context: Context) {
      * @return false, ak nie je komu poslať (vtedy použi [systemPlayKey]).
      */
     fun resume(lastPackage: String?): Boolean {
+        if (state.value.fromPhone) {
+            PhoneLink.command("play")
+            return true
+        }
         val c = controller
         if (c != null && (lastPackage == null || c.packageName == lastPackage)) {
             c.transportControls.play()
@@ -366,20 +414,24 @@ class MediaRepository(private val context: Context) {
     }
 
     fun playPause() {
+        if (state.value.fromPhone) return PhoneLink.command(if (state.value.isPlaying) "pause" else "play")
         val c = controller ?: return
         if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
         else c.transportControls.play()
     }
 
     fun next() {
+        if (state.value.fromPhone) return PhoneLink.command("next")
         controller?.transportControls?.skipToNext()
     }
 
     fun previous() {
+        if (state.value.fromPhone) return PhoneLink.command("prev")
         controller?.transportControls?.skipToPrevious()
     }
 
     fun currentPositionMs(): Long {
+        if (state.value.fromPhone) return PhoneLink.track.value?.positionNow() ?: 0L
         val pb = controller?.playbackState ?: return 0L
         var pos = pb.position
         if (pb.state == PlaybackState.STATE_PLAYING && pb.lastPositionUpdateTime > 0) {
@@ -390,6 +442,7 @@ class MediaRepository(private val context: Context) {
 
     /** Otvorí aplikáciu, ktorá práve hrá. */
     fun openPlayer(): Boolean {
+        if (state.value.fromPhone) return false // VM otvorí aplikáciu Android Auto
         val c = controller ?: return false
         c.sessionActivity?.let {
             try {

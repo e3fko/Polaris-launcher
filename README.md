@@ -11,6 +11,7 @@ Optimalizovaný na šírku – 1024×600 aj 1280×720.
 | Offline mapa | Mapsforge mapa s polohou z GPS, tmavý režim, zoom – **bez internetu a bez SIM**; ťuknutie otvorí navigáciu |
 | Pokyny navigácie | „↱ 300 m Hlavná“ prečítané z upozornení Google Máp / Mapy.com / Waze / OsmAnd |
 | Hudba | čo práve hrá (Spotify, YouTube Music, rádio, BT audio…), obal albumu, priebeh, ◀◀ ▶/❚❚ ▶▶ |
+| Hudba z mobilu | cez ZLink / Android Auto názov skladby nechodí – pošle ho aplikácia **[Polaris Addon](https://github.com/e3fko/android_auto_addon)** v mobile cez Wi-Fi (názov, interpret, obal, minúta, ovládanie) |
 | Auto → Tankovanie | kniha tankovania, reálna spotreba l/100 km (plná–plná), cena za km, náklady za mesiac |
 | Auto → Pripomienky | STK, EK, PZP, diaľničná známka (dátum), olej, rozvody (km) – upozornenie na domovskej obrazovke |
 | Auto → História jázd | každá jazda sa uloží, export knihy jázd do CSV (Excel) |
@@ -77,6 +78,7 @@ app/src/main/java/sk/altea/launcher/
 ├── data/Prefs.kt            – uložené nastavenia
 ├── media/MediaRepository.kt – čo hrá + ovládanie (MediaSession)
 ├── media/MediaListenerService.kt
+├── media/PhoneLink.kt       – prijímač pre Polaris Addon (TCP 47800, UDP 47801/47802)
 ├── location/SpeedRepository.kt – GPS rýchlosť a smer
 └── ui/                      – Compose obrazovky (domov, aplikácie, nastavenia, téma)
 ```

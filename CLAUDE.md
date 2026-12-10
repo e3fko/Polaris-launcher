@@ -82,12 +82,28 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   `MediaState.controllable = false` → `PhoneMediaCard` (obrázok + názov, bez tlačidiel). Nastavenia → „Diagnostika
   hudby“ skopíruje, čo launcher vidí (relácie, metadáta, upozornenia). Log tag `PolarisMedia`.
   Test v emulátore: Prefs `aaApp` = `com.android.shell` a `cmd notification post -S media -t 'Názov' -I file:///data/local/tmp/art.png tag 'Interpret'`.
+- **Polaris Addon – skladba z mobilu (v2.15):** ZLink názov skladby nedáva ani cez upozornenia, preto
+  samostatná aplikácia do mobilu **Polaris Addon** (priečinok `C:\Users\mato\Documents\android_auto_addon`,
+  GitHub `e3fko/android_auto_addon`, balík `sk.polaris.addon`, vlastný CLAUDE.md) číta reláciu Spotify a posiela ju
+  cez Wi-Fi. V launcheri `media/PhoneLink.kt` (singleton, štart vo VM `init`, beží stále, aj na pozadí):
+  TCP server 47800 (riadky JSON: `hello`/`state`/`art`/`ping` z mobilu, `cmd` toggle/play/pause/next/prev a `pong`
+  z rádia), UDP 47801 odpovedá na `discover` + každé 2 s maják na broadcast adresy, port 47802. Protokol je
+  zdokumentovaný v oboch projektoch (`PhoneLink.kt`, addon `Protocol.kt`) – meniť naraz.
+  `MediaRepository.publish()`: skladba z mobilu má prednosť, ak na rádiu nehrá vlastný (neprojekčný) prehrávač →
+  `MediaState.fromPhone = true`, normálna karta s priebehom a tlačidlami (príkazy idú do mobilu, pozícia
+  `PhoneTrack.positionNow()`), ťuk na názov = AA aplikácia. Funguje aj bez prístupu k upozorneniam. Po odpojení
+  posledného mobilu sa skladba zmaže. Prefs `phoneLink` (predvolene zap.), stav + IP rádia v Nastaveniach → Hudba.
+  Log tag `PolarisLink`. Test v jednom emulátore: addon + jeho debug `DemoPlayerActivity`, launcheru vziať prístup
+  k upozorneniam (`cmd notification disallow_listener …`), inak uprednostní lokálnu demo reláciu.
 - **Strata GPS:** `SpeedRepository` po 5,5 s bez polohy nastaví `fixLost` + rýchlosť 0 (každá obrazovka sa prekreslí).
 - Emulátor: GNSS HAL opakuje posledný `geo fix` každú sekundu – stratu signálu simuluj
   `adb shell cmd location set-location-enabled false`. Rýchlosť: `geo fix lon lat alt sats uzly`.
 
 ## Overené / otvorené
 - Funguje: základný launcher, mapa, palubný počítač, spánok, tankovanie, pripomienky, história jázd (na tablete).
+- v2.15 + Polaris Addon 1.0: overené iba v emulátore (addon aj launcher na jednom zariadení – maják, spojenie,
+  obrázok, minúta, príkazy, odpojenie). **Na skutočnom rádiu + mobile cez Wi-Fi ZLinku zatiaľ neoverené** – ak sa
+  nespoja, nechať si poslať „Diagnostika“ z addonu (siete, majáky, kandidáti) a „Diagnostika hudby“ z launchera.
 - Hlásené: občasné pády (v2.5) – opravy v2.6–2.7 (refcount šípky, cache), treba overiť cez `adb logcat`.
 - Nápady na ďalej: „kde som zaparkoval“, upozornenie na rýchlosť,
   rýchle prepínače (jas/hlasitosť/Wi-Fi/BT), OBD-II cez ELM327 (spotreba, teplota, napätie, chybové kódy),

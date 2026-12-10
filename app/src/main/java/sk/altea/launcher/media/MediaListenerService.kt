@@ -60,6 +60,28 @@ object MediaNotifs {
     internal fun update(v: List<MediaNotif>) {
         _state.value = v
     }
+
+    @Volatile
+    internal var service: java.lang.ref.WeakReference<MediaListenerService>? = null
+
+    /** Všetky aktívne upozornenia (bez filtra) – pre diagnostiku, keď ZLink skladbu neukáže. */
+    fun dumpAll(): String {
+        val s = service?.get() ?: return "  (služba upozornení nie je pripojená)\n"
+        val list = runCatching { s.activeNotifications }.getOrNull() ?: return "  (nedá sa prečítať)\n"
+        return buildString {
+            for (sbn in list) {
+                val n = sbn.notification ?: continue
+                val ex = n.extras
+                fun t(k: String) = runCatching { ex?.getCharSequence(k)?.toString() }.getOrNull()?.take(60) ?: ""
+                append("• ${sbn.packageName} kat=${n.category} trvalé=${sbn.isOngoing} ")
+                append("relácia=${ex?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true} ")
+                append("štýl=${ex?.getString(Notification.EXTRA_TEMPLATE)?.substringAfterLast('$')} ")
+                append("vlastnéView=${n.contentView != null || n.bigContentView != null}\n")
+                append("    '${t(Notification.EXTRA_TITLE)}' / '${t(Notification.EXTRA_TEXT)}' / '${t(Notification.EXTRA_SUB_TEXT)}'\n")
+            }
+            if (list.isEmpty()) append("  (žiadne)\n")
+        }
+    }
 }
 
 /** ZLink, CarPlay/Android Auto prijímače a podobné aplikácie, cez ktoré hrá hudba z mobilu. */
@@ -83,9 +105,13 @@ private val PROJECTION_HINTS = listOf(
  */
 class MediaListenerService : NotificationListenerService() {
 
-    override fun onListenerConnected() = scan()
+    override fun onListenerConnected() {
+        MediaNotifs.service = java.lang.ref.WeakReference(this)
+        scan()
+    }
 
     override fun onListenerDisconnected() {
+        MediaNotifs.service = null
         NavInfo.update(null)
         MediaNotifs.update(emptyList())
     }
