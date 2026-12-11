@@ -89,6 +89,102 @@ object PhoneLink {
     private val _status = MutableStateFlow(PhoneLinkStatus())
     val status: StateFlow<PhoneLinkStatus> = _status.asStateFlow()
 
+    // ---------------------------------------------------------------- jediný zdroj pravdy (v2.17)
+    // Prepínač v Nastaveniach, dialóg na karte aj samotné spojenie čítajú [enabled] (SharedPreferences
+    // „altea_launcher“, kľúč „phoneLink“ – ten istý ako Prefs.phoneLink). PhoneLink žije s procesom, nie s ViewModelom:
+    // v2.16 ho zastavoval onCleared() starého ViewModelu, keď sa domovská aktivita vytvorila nanovo (singleTask),
+    // takže prepínač ukazoval „zapnuté“, ale nič nebežalo.
+    const val PREFS = "altea_launcher"
+    const val KEY_ENABLED = "phoneLink"
+    const val KEY_MANUAL_IP = "phoneManualIp"
+
+    private val _enabled = MutableStateFlow(true)
+    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+
+    private val _manualIp = MutableStateFlow("")
+    /** Ručne zadaná IP mobilu (prázdne = automaticky). */
+    val manualIp: StateFlow<String> = _manualIp.asStateFlow()
+
+    private var ctx: Context? = null
+
+    /** Čas spustenia procesu launchera (System.currentTimeMillis). */
+    var startedAtWall: Long = 0L
+        private set
+
+    /** Načíta nastavenie a spustí spojenie, ak je zapnuté. Volá sa pri štarte VM aj pri každom onStart. */
+    @Synchronized
+    fun init(context: Context) {
+        if (ctx == null) {
+            val app = context.applicationContext
+            ctx = app
+            val sp = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            _enabled.value = sp.getBoolean(KEY_ENABLED, true)
+            _manualIp.value = sp.getString(KEY_MANUAL_IP, "") ?: ""
+            startedAtWall = runCatching {
+                System.currentTimeMillis() - (SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime())
+            }.getOrDefault(System.currentTimeMillis())
+            // strážca: ak sa čokoľvek zastaví (výnimka, zrušenie), do 3 s to znova spustí, kým je prepínač zapnutý
+            Thread({
+                while (true) {
+                    SystemClock.sleep(3000)
+                    try {
+                        ensureRunning()
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "strážca: $e")
+                    }
+                }
+            }, "PolarisLink-watchdog").apply { isDaemon = true }.start()
+        }
+        ensureRunning()
+    }
+
+    /** Vlákna TCP / UDP žijú (nastavuje ich slučka). */
+    @Volatile private var tcpAlive = false
+    @Volatile private var udpAlive = false
+    @Volatile private var generation = 0
+
+    /** Prepínač „Skladba z mobilu“ – uloží a hneď spustí / zastaví. */
+    @Synchronized
+    fun setEnabled(v: Boolean) {
+        val c = ctx ?: return
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, v).apply()
+        _enabled.value = v
+        if (v) ensureRunning() else stop()
+    }
+
+    /** Ak je zapnuté, ale niečo nebeží (zastavené, spadnutá slučka), spustí to znova. */
+    @Synchronized
+    fun ensureRunning() {
+        val c = ctx ?: return
+        if (!_enabled.value) return
+        if (running && (!tcpAlive || !udpAlive)) {
+            Log.w(TAG, "vlákno skončilo (tcp=$tcpAlive udp=$udpAlive) – reštart")
+            restarts++
+            stop()
+        }
+        if (!running) start(c)
+        if (!PhoneHttp.isRunning()) {
+            if (PhoneHttp.status.value.running) restarts++ // slučka skončila sama
+            PhoneHttp.start(c)
+        }
+    }
+
+    /** Koľkokrát strážca niečo reštartoval. */
+    @Volatile var restarts = 0
+        private set
+
+    fun isValidManualIp(s: String): Boolean = s.isBlank() || PhoneHttp.isPrivateIpv4(s.trim())
+
+    /** Ručná IP mobilu; vracia false, ak nie je zo súkromného rozsahu (10.x, 172.16–31.x, 192.168.x). */
+    fun setManualIp(s: String): Boolean {
+        val v = s.trim()
+        if (!isValidManualIp(v)) return false
+        ctx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putString(KEY_MANUAL_IP, v)?.apply()
+        _manualIp.value = v
+        PhoneHttp.searchNow()
+        return true
+    }
+
     private class Client(val socket: Socket, val out: OutputStream) {
         @Volatile var name: String = socket.inetAddress?.hostAddress ?: "?"
         @Volatile var lastState: Long = 0L
@@ -109,7 +205,7 @@ object PhoneLink {
     private val artCache = LinkedHashMap<String, ImageBitmap>()
 
     @Synchronized
-    fun start(context: Context) {
+    private fun start(context: Context) {
         if (running) return
         running = true
         appName = "Polaris (${android.os.Build.MODEL})"
@@ -118,17 +214,23 @@ object PhoneLink {
             multicastLock = wm.createMulticastLock("polaris-link").apply { setReferenceCounted(false); acquire() }
         }
         _status.value = PhoneLinkStatus(running = true)
-        Thread(::serverLoop, "PolarisLink-tcp").apply { isDaemon = true }.start()
-        Thread(::udpLoop, "PolarisLink-udp").apply { isDaemon = true }.start()
+        val gen = ++generation
+        tcpAlive = true
+        udpAlive = true
+        // príznak zhodí iba vlákno aktuálneho behu (staré vlákno po reštarte nie)
+        Thread({ try { serverLoop() } finally { if (generation == gen) tcpAlive = false } }, "PolarisLink-tcp")
+            .apply { isDaemon = true }.start()
+        Thread({ try { udpLoop() } finally { if (generation == gen) udpAlive = false } }, "PolarisLink-udp")
+            .apply { isDaemon = true }.start()
         PhoneHttp.start(context)
         Log.i(TAG, "spustené, TCP $TCP_PORT, UDP $DISCOVERY_PORT")
     }
 
     @Synchronized
-    fun stop() {
+    private fun stop() {
+        PhoneHttp.stop()
         if (!running) return
         running = false
-        PhoneHttp.stop()
         runCatching { server?.close() }
         runCatching { udp?.close() }
         clients.forEach { runCatching { it.socket.close() } }
@@ -254,7 +356,7 @@ object PhoneLink {
                 _track.value = PhoneTrack(
                     device = c.name,
                     pkg = j.optString("pkg"),
-                    app = j.optString("app").ifBlank { "Mobil" },
+                    app = appLabel(j.optString("app"), j.optString("pkg")),
                     title = title,
                     artist = j.optString("artist"),
                     album = j.optString("album"),
@@ -353,6 +455,36 @@ object PhoneLink {
         for (t in targets) runCatching { ds.send(DatagramPacket(data, data.size, t, BEACON_PORT)) }
     }
 
+    private val labelCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * Názov aplikácie z mobilu. Addon 1.0/1.1 posielal v „app“ niekedy názov balíka (Android 11+ mu bez
+     * <queries> nedovolil zistiť názov) → skús PackageManager rádia, inak známe názvy, inak „Spotify“.
+     */
+    fun appLabel(app: String, pkg: String): String {
+        val a = app.trim()
+        val looksLikePackage = a.isEmpty() || (a == pkg) || (a.contains('.') && !a.contains(' '))
+        if (!looksLikePackage) return a
+        val p = pkg.ifBlank { a }
+        return labelCache.getOrPut(p) {
+            ctx?.let { c ->
+                runCatching { c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(p, 0)).toString() }
+                    .getOrNull()?.takeIf { it.isNotBlank() && it != p }
+            } ?: KNOWN_APPS[p] ?: "Spotify"
+        }
+    }
+
+    private val KNOWN_APPS = mapOf(
+        "com.spotify.music" to "Spotify",
+        "com.google.android.apps.youtube.music" to "YouTube Music",
+        "com.google.android.youtube" to "YouTube",
+        "deezer.android.app" to "Deezer",
+        "com.apple.android.music" to "Apple Music",
+        "com.amazon.mp3" to "Amazon Music",
+        "com.soundcloud.android" to "SoundCloud",
+        "com.aspiro.tidal" to "TIDAL",
+    )
+
     // ---------------------------------------------------------------- HTTP (PhoneHttp)
 
     fun hasArt(id: String): Boolean = synchronized(artCache) { artCache.containsKey(id) }
@@ -388,7 +520,7 @@ object PhoneLink {
         val t = PhoneTrack(
             device = device,
             pkg = pkg,
-            app = j.optString("app").ifBlank { if (pkg == "com.spotify.music") "Spotify" else "Mobil" },
+            app = appLabel(j.optString("app"), pkg),
             title = title,
             artist = j.optString("artist"),
             album = j.optString("album"),

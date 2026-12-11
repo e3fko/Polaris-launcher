@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -595,27 +598,55 @@ private fun PhoneMediaCard(vm: LauncherViewModel, st: MediaState, onLongClick: (
     }
 }
 
-/** Stav spojenia s mobilom (Polaris Addon) – IP rádia a mobilu, posledná odpoveď, chyby. Obnovuje sa živo. */
+/**
+ * Stav spojenia s mobilom (Polaris Addon) – číta priamo PhoneLink / PhoneHttp (ten istý stav ako prepínač),
+ * IP rádia a mobilu, kandidáti, posledná odpoveď, chyby, štart launchera a posledný pád. Obnovuje sa živo.
+ */
 @Composable
 private fun PhoneDiagDialog(vm: LauncherViewModel, onDismiss: () -> Unit) {
+    val link = sk.altea.launcher.media.PhoneLink
+    val enabled by link.enabled.collectAsState()
     val http by sk.altea.launcher.media.PhoneHttp.status.collectAsState()
-    val link by sk.altea.launcher.media.PhoneLink.status.collectAsState()
-    val radio = remember(http) { sk.altea.launcher.media.PhoneHttp.radioAddresses() }
+    val tcp by link.status.collectAsState()
+    val manual by link.manualIp.collectAsState()
+    val radio = remember(http.scans, http.phoneIp) { sk.altea.launcher.media.PhoneHttp.radioAddresses() }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val crash = remember { sk.altea.launcher.CrashLog.readLast(ctx) }
+    val started = remember {
+        java.text.SimpleDateFormat("d.M. HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date(link.startedAtWall))
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Spojenie s mobilom") },
         text = {
             val lines = buildList {
+                add("Prepínač: " + (if (enabled) "zapnutý" else "VYPNUTÝ (Nastavenia → Hudba)"))
+                add(
+                    "PhoneLink: " + when {
+                        !enabled -> "vypnutý"
+                        http.running && tcp.running -> "beží"
+                        else -> "nebeží (http=${http.running}, tcp=${tcp.running}) – strážca ho reštartuje do 3 s"
+                    } + (if (link.restarts > 0) " · reštartov: ${link.restarts}" else ""),
+                )
+                add("Stav: " + http.phase.ifBlank { "-" })
                 add("IP rádia: " + radio.joinToString().ifEmpty { "žiadna sieť" })
-                add("IP mobilu: " + (http.phoneIp?.let { ip -> ip + (http.device.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") } ?: "nenájdený"))
-                add("Stav: " + (if (!http.running) "vypnuté (Nastavenia → Hudba)" else http.phase))
+                add("IP mobilu: " + (http.phoneIp?.let { ip -> ip + (http.device.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") } ?: "nenájdený") +
+                    (if (manual.isNotBlank()) " · ručne: $manual" else ""))
+                add("Kandidáti: ${http.candidates}" + (http.sources.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""))
+                add("Skenov: ${http.scans}")
                 add("Posledná odpoveď: " + http.lastOkTime.ifEmpty { "zatiaľ žiadna" })
                 if (http.lastResponse.isNotBlank()) add(http.lastResponse)
-                add("Chyby: ${http.errorsInRow} po sebe, ${http.errorsTotal} spolu" + (http.lastError.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""))
-                add("Skenov siete: ${http.scans}")
-                add("Záloha (TCP): " + link.clients.joinToString().ifEmpty { "nič pripojené" })
+                add("Chyby: ${http.errorsInRow} po sebe, ${http.errorsTotal} spolu")
+                add("Posledná chyba: " + http.lastError.ifEmpty { "-" })
+                add("Záloha (TCP): " + tcp.clients.joinToString().ifEmpty { "nič pripojené" } + (tcp.error?.let { " · $it" } ?: ""))
+                add("Launcher spustený: $started" + (http.startedTime.takeIf { it.isNotBlank() }?.let { " · hľadanie od $it" } ?: ""))
+                add("")
+                add("Posledný pád: " + (crash?.lineSequence()?.take(14)?.joinToString("\n") ?: "žiadny"))
             }
-            Text(lines.joinToString("\n"), fontSize = 14.sp, lineHeight = 19.sp)
+            Text(
+                lines.joinToString("\n"), fontSize = 13.sp, lineHeight = 18.sp,
+                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            )
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Zavrieť") } },
         dismissButton = { TextButton(onClick = { vm.copyMediaDiagnostics() }) { Text("Kopírovať všetko") } },

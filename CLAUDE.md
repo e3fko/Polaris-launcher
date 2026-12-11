@@ -106,12 +106,33 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   `MediaRepository.publish()`: mobil sa zobrazí, ak na rádiu nehrá vlastná (neprojekčná) relácia **s názvom**.
   **Podržanie karty hudby** = dialóg „Spojenie s mobilom“ (IP rádia/mobilu, posledná odpoveď, čas, chyby, kopírovať).
   Manifest: ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE, `usesCleartextTraffic`.
+- **v2.17 – spojenie s mobilom sa „po chvíli vyplo“ (2026-12-11):** príčina: `onCleared()` starého ViewModelu volal
+  `PhoneLink.stop()` po tom, čo nová aktivita (singleTask) už PhoneLink používala; a po zabití procesu na pozadí
+  ho nikto nespustil (štart bol iba vo VM). Teraz:
+  - `PhoneLink` je **jediný zdroj pravdy**: `enabled` / `manualIp` StateFlow, prefs `altea_launcher` kľúče `phoneLink`,
+    `phoneManualIp`; `setEnabled()` hneď spustí/zastaví; `start/stop` sú private. VM ho nezastavuje.
+  - `PolarisApp` (Application, v manifeste `android:name`) → `CrashLog.install` + `PhoneLink.init`; `BootReceiver`
+    (BOOT_COMPLETED, LOCKED_BOOT_COMPLETED, MY_PACKAGE_REPLACED); `vm.onStart` → `ensureRunning()`.
+  - Strážca (vlákno, každé 3 s): ak je zapnuté a nebeží TCP/UDP vlákno (príznaky s číslom generácie) alebo HTTP slučka,
+    reštartuje (`PhoneLink.restarts`). HTTP slučka chytá výnimky a pokračuje.
+  - Kandidáti `PhoneHttp.candidates()`: ručná IP → posledná + `ips` z `/ping` (prefs `polaris_phone`) → /proc/net/arp
+    (0x2, wlan…/ap…) → podsiete rádia (prefix < 24 alebo ≥ 31 → /24 – /16 by sa skenovala minúty) → vždy
+    192.168.43.2–254 a 192.168.49.2–254; bez vlastných IP rádia (**debug** zostava ich pridá nakoniec kvôli testu
+    v jednom emulátore). Stav „Hľadám mobil (N adries, skúšam X)“.
+  - Nastavenia → Hudba: `PhoneLinkSettings()` – prepínač, stav, pole „IP mobilu (nepovinné)“ (súkromné rozsahy).
+  - Dialóg na karte: prepínač, PhoneLink beží/nebeží + reštarty, kandidáti a zdroje, skeny, posledná chyba, štart
+    launchera, posledný pád (`CrashLog.readLast` – po zavretí dialógu pádu sa crash.txt presunie do crash_last.txt).
+  - Názov appky z mobilu: `PhoneLink.appLabel()` (ak príde názov balíka → PackageManager rádia → známe → „Spotify“).
+  Test v emulátore: „Neuchovávať aktivity“, zabitie procesu + `am broadcast -a android.intent.action.BOOT_COMPLETED
+  -n sk.altea.launcher/.BootReceiver` → mobil nájdený bez otvorenia launchera.
 - **Strata GPS:** `SpeedRepository` po 5,5 s bez polohy nastaví `fixLost` + rýchlosť 0 (každá obrazovka sa prekreslí).
 - Emulátor: GNSS HAL opakuje posledný `geo fix` každú sekundu – stratu signálu simuluj
   `adb shell cmd location set-location-enabled false`. Rýchlosť: `geo fix lon lat alt sats uzly`.
 
 ## Overené / otvorené
 - Funguje: základný launcher, mapa, palubný počítač, spánok, tankovanie, pripomienky, história jázd (na tablete).
+- v2.17 + Addon 1.2: overené v emulátore (štart cez BOOT bez aktivity, prepínač zap/vyp, ručná IP + validácia,
+  dialóg). Strážca nebol testovaný vyvolaním chyby. V aute neoverené.
 - v2.16 + Polaris Addon 1.1 (HTTP): overené v emulátore (sken, /now, obal, ⏭, strata a opätovné nájdenie, dialóg
   diagnostiky); **v aute zatiaľ neoverené**.
 - v2.15 + Polaris Addon 1.0: overené iba v emulátore (addon aj launcher na jednom zariadení – maják, spojenie,

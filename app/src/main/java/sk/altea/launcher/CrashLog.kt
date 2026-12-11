@@ -16,6 +16,8 @@ import java.util.Locale
 object CrashLog {
 
     private fun file(ctx: Context) = File(ctx.applicationContext.filesDir, "crash.txt")
+    /** Posledný pád ostáva uložený aj po zavretí dialógu (diagnostika na karte hudby). */
+    private fun lastFile(ctx: Context) = File(ctx.applicationContext.filesDir, "crash_last.txt")
 
     fun install(ctx: Context) {
         val app = ctx.applicationContext
@@ -27,8 +29,17 @@ object CrashLog {
     fun read(ctx: Context): String? = file(ctx).takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
 
     fun clear(ctx: Context) {
-        file(ctx).delete()
+        val f = file(ctx)
+        if (f.exists()) {
+            val last = lastFile(ctx)
+            last.delete()
+            if (!f.renameTo(last)) f.delete()
+        }
     }
+
+    /** Posledný pád – nový (crash.txt) alebo už zobrazený (crash_last.txt); null = žiadny. */
+    fun readLast(ctx: Context): String? =
+        read(ctx) ?: lastFile(ctx).takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
 
     private class Handler(
         private val app: Context,

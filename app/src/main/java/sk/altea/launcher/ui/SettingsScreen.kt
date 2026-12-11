@@ -204,25 +204,7 @@ fun SettingsScreen(
                         "Hudobná aplikácia",
                         vm.appFor(1)?.label ?: "Nevybraná – otvorí sa, keď nič nehrá",
                     ) { vm.pickerSlot = 1 }
-                    SwitchRow(
-                        "Skladba z mobilu (Polaris Addon)",
-                        "Rádio sa cez Wi-Fi pýta aplikácie v mobile, čo hrá na Spotify – keď ZLink názov neukáže. Podrž kartu hudby = diagnostika",
-                        vm.phoneLink, vm::updatePhoneLink,
-                    )
-                    if (vm.phoneLink) {
-                        val link by sk.altea.launcher.media.PhoneLink.status.collectAsState()
-                        val ips = remember(link) { sk.altea.launcher.media.PhoneLink.localAddresses() }
-                        val http by sk.altea.launcher.media.PhoneHttp.status.collectAsState()
-                        Text(
-                            (http.phoneIp?.let { "Mobil: $it" + (http.lastOkTime.takeIf { t -> t.isNotBlank() }?.let { t -> " · odpoveď $t" } ?: "") }
-                                ?: "Hľadám mobil (${http.phase})") +
-                                (if (link.clients.isEmpty()) "" else "\nZáloha (TCP): " + link.clients.joinToString()) +
-                                (link.error?.let { " · chyba: $it" } ?: "") +
-                                "\nIP rádia: " + ips.joinToString().ifEmpty { "žiadna sieť" },
-                            fontSize = 13.sp, color = Palette.TextSecondary,
-                            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
-                        )
-                    }
+                    PhoneLinkSettings()
                     ActionRow(
                         Icons.Rounded.ContentCopy,
                         "Diagnostika hudby",
@@ -589,4 +571,63 @@ private fun ActionRow(icon: ImageVector, title: String, subtitle: String, onClic
             tint = Palette.TextMuted, modifier = Modifier.size(16.dp),
         )
     }
+}
+
+/** Nastavenia → Hudba → Skladba z mobilu. Prepínač aj stav čítajú priamo PhoneLink (jediný zdroj pravdy). */
+@Composable
+private fun PhoneLinkSettings() {
+    val link = sk.altea.launcher.media.PhoneLink
+    val enabled by link.enabled.collectAsState()
+    SwitchRow(
+        "Skladba z mobilu (Polaris Addon)",
+        "Rádio sa cez Wi-Fi pýta aplikácie v mobile, čo hrá na Spotify – keď ZLink názov neukáže. Podrž kartu hudby = diagnostika",
+        enabled, link::setEnabled,
+    )
+    if (!enabled) return
+    val tcp by link.status.collectAsState()
+    val http by sk.altea.launcher.media.PhoneHttp.status.collectAsState()
+    val ips = remember(http.scans, http.phoneIp) { link.localAddresses() }
+    Text(
+        (http.phoneIp?.let { "Mobil: $it" + (http.lastOkTime.takeIf { t -> t.isNotBlank() }?.let { t -> " · odpoveď $t" } ?: "") }
+            ?: http.phase.ifBlank { if (http.running) "Hľadám mobil…" else "Spojenie nebeží – reštartuje sa" }) +
+            (if (tcp.clients.isEmpty()) "" else "\nZáloha (TCP): " + tcp.clients.joinToString()) +
+            (tcp.error?.let { " · chyba: $it" } ?: "") +
+            "\nIP rádia: " + ips.joinToString().ifEmpty { "žiadna sieť" },
+        fontSize = 13.sp, color = Palette.TextSecondary,
+        modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+    )
+    // ručná IP mobilu – uloží sa, keď je platná (súkromný rozsah) alebo prázdna
+    val saved by link.manualIp.collectAsState()
+    var text by rememberSaveable { mutableStateOf(saved) }
+    val valid = link.isValidManualIp(text)
+    OutlinedTextField(
+        value = text,
+        onValueChange = { v ->
+            text = v.filter { it.isDigit() || it == '.' }.take(15)
+            if (link.isValidManualIp(text) && text.trim() != saved) link.setManualIp(text)
+        },
+        label = { Text("IP mobilu (nepovinné)") },
+        supportingText = {
+            Text(
+                if (valid) "Prázdne = hľadať automaticky. IP nájdeš v Polaris Addon → Rádio → Rozhrania (wlan0)."
+                else "Zadaj súkromnú IP (192.168.x.x, 10.x.x.x, 172.16–31.x.x)",
+            )
+        },
+        isError = !valid,
+        singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = Palette.CardBorder,
+            focusedLabelColor = MaterialTheme.colorScheme.primary,
+            unfocusedLabelColor = Palette.TextSecondary,
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            cursorColor = MaterialTheme.colorScheme.primary,
+        ),
+    )
 }

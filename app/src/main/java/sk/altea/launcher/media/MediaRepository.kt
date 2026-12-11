@@ -348,6 +348,8 @@ class MediaRepository(private val context: Context) {
         appendLine("Zobrazené: ${s.appLabel} '${s.title}' / '${s.artist}' obrázok=${s.art != null} ovládanie=${s.controllable} z mobilu=${s.fromPhone}")
         appendLine()
         append(PhoneLink.diagnostics())
+        appendLine("Launcher spustený: ${java.text.SimpleDateFormat("d.M. HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date(PhoneLink.startedAtWall))}, reštartov spojenia: ${PhoneLink.restarts}")
+        appendLine("Posledný pád: ${sk.altea.launcher.CrashLog.readLast(context)?.lineSequence()?.take(20)?.joinToString("\n") ?: "žiadny"}")
         appendLine()
         appendLine("Všetky upozornenia:")
         append(MediaNotifs.dumpAll())
