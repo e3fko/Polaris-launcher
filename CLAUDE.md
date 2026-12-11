@@ -95,12 +95,25 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   posledného mobilu sa skladba zmaže. Prefs `phoneLink` (predvolene zap.), stav + IP rádia v Nastaveniach → Hudba.
   Log tag `PolarisLink`. Test v jednom emulátore: addon + jeho debug `DemoPlayerActivity`, launcheru vziať prístup
   k upozorneniam (`cmd notification disallow_listener …`), inak uprednostní lokálnu demo reláciu.
+- **Mobil cez HTTP – otočený smer (v2.16, 2026-12-11):** v aute sa ukázalo, že sieť ZLinku (AndroidAP_*) si v mobile
+  vyžiada Android Auto cez `WifiNetworkSpecifier` – addon ju nevidí a jeho spojenia idú mobilnými dátami. Preto sa
+  pýta rádio: `media/PhoneHttp.kt` (singleton, štart/stop spolu s `PhoneLink`, korutiny na IO). Hľadanie: uložená IP
+  (prefs `polaris_phone`, kľúč `ip`) → sken /24 všetkých IPv4 rozhraní rádia (wlan/ap prvé, vlastná IP nakoniec –
+  kvôli testu v jednom emulátore), 32 súbežne `GET /ping` (connect 300 ms), každých 10 s. Potom `GET /now` každú
+  1 s (800 ms), pri zmene artId `GET /art`; 3 chyby po sebe = stratený. Vlastný mini HTTP/1.0 klient na sokete.
+  Skladba ide do `PhoneLink._track` (`PhoneTrack.viaHttp`), platí iba čerstvá (`PhoneHttp.isFresh()` < 4 s); keď je
+  HTTP čerstvé, TCP `state` sa ignoruje; príkazy idú najprv cez HTTP (`toggle` → `play_pause`).
+  `MediaRepository.publish()`: mobil sa zobrazí, ak na rádiu nehrá vlastná (neprojekčná) relácia **s názvom**.
+  **Podržanie karty hudby** = dialóg „Spojenie s mobilom“ (IP rádia/mobilu, posledná odpoveď, čas, chyby, kopírovať).
+  Manifest: ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE, `usesCleartextTraffic`.
 - **Strata GPS:** `SpeedRepository` po 5,5 s bez polohy nastaví `fixLost` + rýchlosť 0 (každá obrazovka sa prekreslí).
 - Emulátor: GNSS HAL opakuje posledný `geo fix` každú sekundu – stratu signálu simuluj
   `adb shell cmd location set-location-enabled false`. Rýchlosť: `geo fix lon lat alt sats uzly`.
 
 ## Overené / otvorené
 - Funguje: základný launcher, mapa, palubný počítač, spánok, tankovanie, pripomienky, história jázd (na tablete).
+- v2.16 + Polaris Addon 1.1 (HTTP): overené v emulátore (sken, /now, obal, ⏭, strata a opätovné nájdenie, dialóg
+  diagnostiky); **v aute zatiaľ neoverené**.
 - v2.15 + Polaris Addon 1.0: overené iba v emulátore (addon aj launcher na jednom zariadení – maják, spojenie,
   obrázok, minúta, príkazy, odpojenie). **Na skutočnom rádiu + mobile cez Wi-Fi ZLinku zatiaľ neoverené** – ak sa
   nespoja, nechať si poslať „Diagnostika“ z addonu (siete, majáky, kandidáti) a „Diagnostika hudby“ z launchera.

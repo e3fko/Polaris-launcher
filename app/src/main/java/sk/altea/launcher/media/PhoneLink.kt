@@ -42,6 +42,8 @@ data class PhoneTrack(
     val receivedAt: Long,
     val artId: String,
     val art: ImageBitmap?,
+    /** true = z HTTP odpovede /now (rádio sa pýta mobilu), false = mobil sa pripojil cez TCP (záloha). */
+    val viaHttp: Boolean = false,
 ) {
     fun positionNow(): Long {
         var p = positionMs
@@ -68,6 +70,9 @@ data class PhoneLinkStatus(
  * - UDP [DISCOVERY_PORT] – rádio počúva `{"t":"discover"}` a odpovedá majákom;
  *   zároveň každé 2 s vysiela maják `{"t":"polaris",…}` na všetky broadcast adresy, port [BEACON_PORT].
  * Protokol je opísaný aj v README doplnku – pri zmene upraviť obe strany.
+ *
+ * Od v2.16 je hlavnou cestou opačný smer – rádio sa pýta HTTP servera v mobile ([PhoneHttp]); TCP/UDP tu ostáva
+ * ako záloha (napr. rádio pripojené na hotspot mobilu). Ak je odpoveď z HTTP čerstvá, správy `state` z TCP sa ignorujú.
  */
 object PhoneLink {
     const val TCP_PORT = 47800
@@ -115,6 +120,7 @@ object PhoneLink {
         _status.value = PhoneLinkStatus(running = true)
         Thread(::serverLoop, "PolarisLink-tcp").apply { isDaemon = true }.start()
         Thread(::udpLoop, "PolarisLink-udp").apply { isDaemon = true }.start()
+        PhoneHttp.start(context)
         Log.i(TAG, "spustené, TCP $TCP_PORT, UDP $DISCOVERY_PORT")
     }
 
@@ -122,6 +128,7 @@ object PhoneLink {
     fun stop() {
         if (!running) return
         running = false
+        PhoneHttp.stop()
         runCatching { server?.close() }
         runCatching { udp?.close() }
         clients.forEach { runCatching { it.socket.close() } }
@@ -135,6 +142,7 @@ object PhoneLink {
 
     /** Príkaz prehrávaču v mobile: toggle / play / pause / next / prev. */
     fun command(c: String) {
+        if (PhoneHttp.command(c)) return
         val target = clients.maxByOrNull { it.lastState } ?: return
         Thread {
             runCatching { target.send(JSONObject().put("t", "cmd").put("c", c)) }
@@ -150,8 +158,9 @@ object PhoneLink {
     }.getOrElse { emptyList() }
 
     fun diagnostics(): String = buildString {
+        append(PhoneHttp.diagnostics())
         val s = status.value
-        appendLine("Polaris Addon (mobil): beží=${s.running} chyba=${s.error ?: "-"}")
+        appendLine("Záloha – mobil sa pripája k rádiu (TCP $TCP_PORT): beží=${s.running} chyba=${s.error ?: "-"}")
         appendLine("  IP rádia: ${localAddresses().joinToString().ifEmpty { "-" }}")
         appendLine("  Pripojené: ${s.clients.joinToString().ifEmpty { "nič" }}")
         track.value?.let {
@@ -214,7 +223,7 @@ object PhoneLink {
             clients -= c
             publishStatus()
             // posledný mobil odišiel -> skladbu už nevieme
-            if (clients.isEmpty()) _track.value = null
+            if (clients.isEmpty() && _track.value?.viaHttp != true) _track.value = null
             Log.i(TAG, "odpojený ${c.label}")
         }
     }
@@ -228,6 +237,7 @@ object PhoneLink {
             "ping" -> runCatching { c.send(JSONObject().put("t", "pong")) }
             "state" -> {
                 c.lastState = SystemClock.elapsedRealtime()
+                if (PhoneHttp.isFresh()) return // hlavná cesta (HTTP) má prednosť
                 val title = j.optString("title")
                 if (title.isBlank() && !j.optBoolean("playing")) {
                     // mobil nič neprehráva
@@ -341,6 +351,61 @@ object PhoneLink {
         }
         runCatching { targets += InetAddress.getByName("255.255.255.255") }
         for (t in targets) runCatching { ds.send(DatagramPacket(data, data.size, t, BEACON_PORT)) }
+    }
+
+    // ---------------------------------------------------------------- HTTP (PhoneHttp)
+
+    fun hasArt(id: String): Boolean = synchronized(artCache) { artCache.containsKey(id) }
+
+    fun putArt(id: String, img: ImageBitmap) {
+        synchronized(artCache) {
+            artCache[id] = img
+            while (artCache.size > 3) artCache.remove(artCache.keys.first())
+        }
+        val t = _track.value
+        if (t != null && t.artId == id) _track.value = t.copy(art = img)
+    }
+
+    /** Odpoveď `/now` z mobilu (null = mobil stratený / odpoveď zastaraná). */
+    fun setHttpTrack(j: JSONObject?, device: String = "") {
+        if (j == null) {
+            if (_track.value?.viaHttp == true) _track.value = null
+            return
+        }
+        val title = j.optString("title")
+        if (title.isBlank() && !j.optBoolean("playing")) {
+            _track.value = null // mobil nič neprehráva
+            return
+        }
+        val artId = j.optString("artId")
+        val prev = _track.value
+        val art = when {
+            artId.isEmpty() -> null
+            prev?.artId == artId && prev.art != null -> prev.art
+            else -> synchronized(artCache) { artCache[artId] }
+        }
+        val pkg = j.optString("pkg")
+        val t = PhoneTrack(
+            device = device,
+            pkg = pkg,
+            app = j.optString("app").ifBlank { if (pkg == "com.spotify.music") "Spotify" else "Mobil" },
+            title = title,
+            artist = j.optString("artist"),
+            album = j.optString("album"),
+            durationMs = j.optLong("dur"),
+            positionMs = j.optLong("pos"),
+            playing = j.optBoolean("playing"),
+            speed = j.optDouble("speed", 1.0).toFloat().takeIf { it > 0f } ?: 1f,
+            receivedAt = SystemClock.elapsedRealtime(),
+            artId = artId,
+            art = art,
+            viaHttp = true,
+        )
+        // rovnaký obsah (okrem pozície, ktorá sa dopočítava) -> nevysielať zbytočne každú sekundu
+        if (prev != null && prev.copy(positionMs = 0, receivedAt = 0) == t.copy(positionMs = 0, receivedAt = 0) &&
+            kotlin.math.abs(prev.positionNow() - t.positionMs) < 1500
+        ) return
+        _track.value = t
     }
 
     private fun publishStatus() {

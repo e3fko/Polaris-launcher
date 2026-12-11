@@ -78,7 +78,8 @@ app/src/main/java/sk/altea/launcher/
 ├── data/Prefs.kt            – uložené nastavenia
 ├── media/MediaRepository.kt – čo hrá + ovládanie (MediaSession)
 ├── media/MediaListenerService.kt
-├── media/PhoneLink.kt       – prijímač pre Polaris Addon (TCP 47800, UDP 47801/47802)
+├── media/PhoneHttp.kt       – Polaris Addon: rádio sa pýta mobilu cez HTTP :47802 (hlavná cesta)
+├── media/PhoneLink.kt       – Polaris Addon záloha (TCP 47800, UDP 47801/47802)
 ├── location/SpeedRepository.kt – GPS rýchlosť a smer
 └── ui/                      – Compose obrazovky (domov, aplikácie, nastavenia, téma)
 ```

@@ -206,14 +206,17 @@ fun SettingsScreen(
                     ) { vm.pickerSlot = 1 }
                     SwitchRow(
                         "Skladba z mobilu (Polaris Addon)",
-                        "Aplikácia v mobile posiela cez Wi-Fi, čo hrá na Spotify – keď ZLink názov neukáže",
+                        "Rádio sa cez Wi-Fi pýta aplikácie v mobile, čo hrá na Spotify – keď ZLink názov neukáže. Podrž kartu hudby = diagnostika",
                         vm.phoneLink, vm::updatePhoneLink,
                     )
                     if (vm.phoneLink) {
                         val link by sk.altea.launcher.media.PhoneLink.status.collectAsState()
                         val ips = remember(link) { sk.altea.launcher.media.PhoneLink.localAddresses() }
+                        val http by sk.altea.launcher.media.PhoneHttp.status.collectAsState()
                         Text(
-                            (if (link.clients.isEmpty()) "Čaká na mobil" else "Pripojený: " + link.clients.joinToString()) +
+                            (http.phoneIp?.let { "Mobil: $it" + (http.lastOkTime.takeIf { t -> t.isNotBlank() }?.let { t -> " · odpoveď $t" } ?: "") }
+                                ?: "Hľadám mobil (${http.phase})") +
+                                (if (link.clients.isEmpty()) "" else "\nZáloha (TCP): " + link.clients.joinToString()) +
                                 (link.error?.let { " · chyba: $it" } ?: "") +
                                 "\nIP rádia: " + ips.joinToString().ifEmpty { "žiadna sieť" },
                             fontSize = 13.sp, color = Palette.TextSecondary,

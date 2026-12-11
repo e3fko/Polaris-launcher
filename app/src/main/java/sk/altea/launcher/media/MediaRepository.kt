@@ -198,11 +198,12 @@ class MediaRepository(private val context: Context) {
         val pb = c?.playbackState
         val notifs = MediaNotifs.state.value
 
-        // mobil cez Polaris Addon má prednosť, pokiaľ na rádiu nehrá vlastný prehrávač (FM, USB…)
-        val phone = PhoneLink.track.value
-        val localPlaying = c != null && !isProjectionApp(pkg, projectionPackage) &&
+        // mobil cez Polaris Addon má prednosť, keď je aktívna relácia ZLinku / Android Auto, alebo keď na rádiu
+        // nehrá vlastný prehrávač s názvom skladby (FM, USB…). Skladba z HTTP /now platí iba čerstvá (< 4 s).
+        val phone = PhoneLink.track.value?.takeIf { !it.viaHttp || PhoneHttp.isFresh() }
+        val localTitled = c != null && !isProjectionApp(pkg, projectionPackage) && metaTitle(md).isNotEmpty() &&
             pb?.state.let { it == PlaybackState.STATE_PLAYING || it == PlaybackState.STATE_BUFFERING }
-        if (phone != null && !localPlaying) {
+        if (phone != null && !localTitled) {
             publishPhone(phone)
             return
         }

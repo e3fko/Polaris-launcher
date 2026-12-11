@@ -44,7 +44,9 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.TurnRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -54,6 +56,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -450,16 +454,26 @@ private fun MapMessage(icon: ImageVector?, title: String, text: String, button: 
 
 // ================================================================ hudba
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaCard(vm: LauncherViewModel, modifier: Modifier) {
     val st by vm.media.state.collectAsState()
     val accent = MaterialTheme.colorScheme.primary
-    Box(modifier.clip(RoundedCornerShape(26.dp)).background(CardBg)) {
+    // podržanie karty = diagnostika spojenia s mobilom (Polaris Addon)
+    var diag by remember { mutableStateOf(false) }
+    if (diag) PhoneDiagDialog(vm) { diag = false }
+    Box(
+        modifier.clip(RoundedCornerShape(26.dp)).background(CardBg)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+                onClick = {}, onLongClick = { diag = true },
+            ),
+    ) {
         when {
             // bez prístupu k upozorneniam alebo keď nič nehrá: pripomienka, súhrn mesiaca, „Pustiť hudbu“
             (!vm.mediaAccess && !st.fromPhone) || !st.hasSession -> IdleMediaCard(vm)
             // hudba z mobilu cez ZLink / Android Auto: iba názov a obrázok, ovláda sa na mobile alebo v ZLinku
-            !st.controllable -> PhoneMediaCard(vm, st)
+            !st.controllable -> PhoneMediaCard(vm, st) { diag = true }
             else -> {
                 val pos by produceState(0L, st) {
                     while (true) {
@@ -473,7 +487,8 @@ private fun MediaCard(vm: LauncherViewModel, modifier: Modifier) {
                 }
                 Column(Modifier.fillMaxSize().padding(18.dp)) {
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { vm.openMusic() },
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .combinedClickable(onClick = { vm.openMusic() }, onLongClick = { diag = true }),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
@@ -527,15 +542,17 @@ private fun MediaCard(vm: LauncherViewModel, modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PhoneMediaCard(vm: LauncherViewModel, st: MediaState) {
+private fun PhoneMediaCard(vm: LauncherViewModel, st: MediaState, onLongClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     st.art?.let {
         Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().alpha(0.25f))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(CardBg.copy(alpha = 0.2f), CardBg))))
     }
     Column(
-        Modifier.fillMaxSize().clip(RoundedCornerShape(26.dp)).clickable { vm.openMusic() }.padding(18.dp),
+        Modifier.fillMaxSize().clip(RoundedCornerShape(26.dp))
+            .combinedClickable(onClick = { vm.openMusic() }, onLongClick = onLongClick).padding(18.dp),
     ) {
         Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -576,6 +593,33 @@ private fun PhoneMediaCard(vm: LauncherViewModel, st: MediaState) {
             )
         }
     }
+}
+
+/** Stav spojenia s mobilom (Polaris Addon) – IP rádia a mobilu, posledná odpoveď, chyby. Obnovuje sa živo. */
+@Composable
+private fun PhoneDiagDialog(vm: LauncherViewModel, onDismiss: () -> Unit) {
+    val http by sk.altea.launcher.media.PhoneHttp.status.collectAsState()
+    val link by sk.altea.launcher.media.PhoneLink.status.collectAsState()
+    val radio = remember(http) { sk.altea.launcher.media.PhoneHttp.radioAddresses() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Spojenie s mobilom") },
+        text = {
+            val lines = buildList {
+                add("IP rádia: " + radio.joinToString().ifEmpty { "žiadna sieť" })
+                add("IP mobilu: " + (http.phoneIp?.let { ip -> ip + (http.device.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") } ?: "nenájdený"))
+                add("Stav: " + (if (!http.running) "vypnuté (Nastavenia → Hudba)" else http.phase))
+                add("Posledná odpoveď: " + http.lastOkTime.ifEmpty { "zatiaľ žiadna" })
+                if (http.lastResponse.isNotBlank()) add(http.lastResponse)
+                add("Chyby: ${http.errorsInRow} po sebe, ${http.errorsTotal} spolu" + (http.lastError.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""))
+                add("Skenov siete: ${http.scans}")
+                add("Záloha (TCP): " + link.clients.joinToString().ifEmpty { "nič pripojené" })
+            }
+            Text(lines.joinToString("\n"), fontSize = 14.sp, lineHeight = 19.sp)
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Zavrieť") } },
+        dismissButton = { TextButton(onClick = { vm.copyMediaDiagnostics() }) { Text("Kopírovať všetko") } },
+    )
 }
 
 /**

@@ -12,8 +12,8 @@ android {
         applicationId = "sk.altea.launcher"
         minSdk = 24          // Android 7.0+ (väčšina čínskych rádií)
         targetSdk = 35
-        versionCode = 19
-        versionName = "2.15"
+        versionCode = 20
+        versionName = "2.16"
     }
 
     buildTypes {
