@@ -125,6 +125,20 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   - Názov appky z mobilu: `PhoneLink.appLabel()` (ak príde názov balíka → PackageManager rádia → známe → „Spotify“).
   Test v emulátore: „Neuchovávať aktivity“, zabitie procesu + `am broadcast -a android.intent.action.BOOT_COMPLETED
   -n sk.altea.launcher/.BootReceiver` → mobil nájdený bez otvorenia launchera.
+- **v2.18 – rýchle zotavenie po výpadku mobilu (2026-12-12, s Addon 1.3):** po výpadku trvalo ~10 s, kým sa mobil
+  našiel (IP sa zabudla, čakalo sa na sken). Teraz `PhoneHttp`:
+  - intervaly sú konštanty na jednom mieste (`POLL_NOW_MS` 1000, `RETRY_LAST_IP_MS` 500, `/now` timeout 1000/2000 ms,
+    `LOST_AFTER_MS` 8000, `SCAN_AFTER_MS` 8000, `SCAN_INTERVAL_MS` 5000, `KEEP_TRACK_MS` 30000), zobrazuje ich dialóg;
+  - IP mobilu (`currentIp`) sa po chybe **nezabúda** – `/now` na ňu ide každých 500 ms; stratený až po 8 s bez úspechu
+    (nie po N chybách); potom **paralelne** sken (kolá po 5 s), posledná IP sa skúša ďalej, kto odpovie prvý vyhráva;
+    IP zmení iba ručná IP (`searchNow`) alebo sken, ktorý nájde inú;
+  - skladba ostáva na karte 30 s (`PhoneHttp.trackValid()` v `MediaRepository.publish`, pozícia sa dopočítava),
+    `isFresh()` = 8 s (príkazy cez HTTP, ignorovanie TCP `state`);
+  - `fetch()` vracia typ chyby (timeout spojenie/čítanie, refused, EOF, nedostupná sieť, reset, HTTP kód, zlý JSON);
+    stav `outages`, `longestOutageMs/At`, `outageSince`, `events` (posledných 40: čas, typ, trvanie výpadku, obnovenie);
+  - pasca: workery skenu čítajú z kanála s prvkami bez suspendovania → zrušenie treba kontrolovať (`!isActive`).
+  Overené v emulátore: výpadok 13 s → obnovené 0,4 s po návrate servera; 38 s → skladba do 30 s s bežiacim priebehom,
+  potom prázdna karta (v emulátore nie je ZLink, preto nie „Hudba z mobilu“). V aute neoverené.
 - **Strata GPS:** `SpeedRepository` po 5,5 s bez polohy nastaví `fixLost` + rýchlosť 0 (každá obrazovka sa prekreslí).
 - Emulátor: GNSS HAL opakuje posledný `geo fix` každú sekundu – stratu signálu simuluj
   `adb shell cmd location set-location-enabled false`. Rýchlosť: `geo fix lon lat alt sats uzly`.

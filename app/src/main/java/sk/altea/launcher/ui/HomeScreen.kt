@@ -636,8 +636,20 @@ private fun PhoneDiagDialog(vm: LauncherViewModel, onDismiss: () -> Unit) {
                 add("Skenov: ${http.scans}")
                 add("Posledná odpoveď: " + http.lastOkTime.ifEmpty { "zatiaľ žiadna" })
                 if (http.lastResponse.isNotBlank()) add(http.lastResponse)
+                val ph = sk.altea.launcher.media.PhoneHttp
+                if (http.outageSince > 0) {
+                    add("PRÁVE VÝPADOK: ${ph.secs(android.os.SystemClock.elapsedRealtime() - http.outageSince)}")
+                }
+                add("Výpadky: ${http.outages} · najdlhší: " +
+                    (if (http.outages > 0) "${ph.secs(http.longestOutageMs)} (${http.longestOutageAt})" else "-"))
                 add("Chyby: ${http.errorsInRow} po sebe, ${http.errorsTotal} spolu")
                 add("Posledná chyba: " + http.lastError.ifEmpty { "-" })
+                add("Intervaly: POLL_NOW_MS=${ph.POLL_NOW_MS}, RETRY_LAST_IP_MS=${ph.RETRY_LAST_IP_MS}, " +
+                    "LOST_AFTER_MS=${ph.LOST_AFTER_MS}, SCAN_AFTER_MS=${ph.SCAN_AFTER_MS}, " +
+                    "SCAN_INTERVAL_MS=${ph.SCAN_INTERVAL_MS}, KEEP_TRACK_MS=${ph.KEEP_TRACK_MS}, " +
+                    "/now timeout ${ph.NOW_CONNECT_TIMEOUT_MS}/${ph.NOW_READ_TIMEOUT_MS} ms")
+                add("Záznam chýb (čas, typ, trvanie výpadku):")
+                if (http.events.isEmpty()) add("  žiadne") else http.events.forEach { add("  $it") }
                 add("Záloha (TCP): " + tcp.clients.joinToString().ifEmpty { "nič pripojené" } + (tcp.error?.let { " · $it" } ?: ""))
                 add("Launcher spustený: $started" + (http.startedTime.takeIf { it.isNotBlank() }?.let { " · hľadanie od $it" } ?: ""))
                 add("")

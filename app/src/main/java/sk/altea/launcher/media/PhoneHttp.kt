@@ -14,7 +14,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -35,7 +34,7 @@ import java.util.Locale
 
 data class PhoneHttpStatus(
     val running: Boolean = false,
-    /** IP mobilu, ktorý odpovedá (null = hľadá sa). */
+    /** IP mobilu, ktorý odpovedá alebo naposledy odpovedal (null = hľadá sa). */
     val phoneIp: String? = null,
     val device: String = "",
     /** Čo sa práve deje („Hľadám mobil (254 adries, skúšam 192.168.43.54)“, „Pripojené“…). */
@@ -54,6 +53,15 @@ data class PhoneHttpStatus(
     val scans: Int = 0,
     /** Čas spustenia hľadania (HH:mm:ss). */
     val startedTime: String = "",
+    /** Počet ukončených výpadkov (aspoň jedna neúspešná /now medzi dvoma úspešnými). */
+    val outages: Int = 0,
+    val longestOutageMs: Long = 0,
+    /** Najdlhší výpadok – kedy (HH:mm:ss–HH:mm:ss). */
+    val longestOutageAt: String = "",
+    /** elapsedRealtime začiatku prebiehajúceho výpadku = posledná úspešná odpoveď (0 = žiadny výpadok). */
+    val outageSince: Long = 0,
+    /** Záznam chýb a obnovení, najnovšie prvé (čas, typ, trvanie výpadku). */
+    val events: List<String> = emptyList(),
 )
 
 /**
@@ -67,19 +75,45 @@ data class PhoneHttpStatus(
  * a) ručne zadaná IP (Nastavenia → Hudba), b) posledná funkčná IP + IP, ktoré mobil hlásil v `/ping` („ips“),
  * c) klienti hotspotu z /proc/net/arp (flags 0x2, wlan… / ap…), d) sken podsietí rádia (prefix < 16 alebo ≥ 31 → /24,
  * 16–23 → /24 okolo vlastnej IP) + vždy 192.168.43.2–254 a 192.168.49.2–254. Zoznam teda nikdy nie je prázdny.
- * 32 súbežných `GET /ping` (connect 300 ms), prvá odpoveď vyhráva; neúspech → ďalšie kolo o 10 s.
- * Potom `GET /now` každú sekundu (800 ms), pri zmene `artId` `GET /art`; 3 chyby po sebe = mobil stratený.
+ * 32 súbežných `GET /ping` (connect 300 ms), prvá odpoveď vyhráva; neúspech → ďalšie kolo o [SCAN_INTERVAL_MS].
+ * Potom `GET /now` každých [POLL_NOW_MS], pri zmene `artId` `GET /art`.
+ *
+ * Výpadok (v2.18): IP mobilu sa po chybe NEZABÚDA – `/now` na ňu ide hneď znova každých [RETRY_LAST_IP_MS].
+ * Mobil je stratený až po [LOST_AFTER_MS] bez úspešnej odpovede; od [SCAN_AFTER_MS] beží PARALELNE sken siete
+ * (kolá po [SCAN_INTERVAL_MS]) a poslednú IP sa skúša ďalej – kto odpovie prvý, vyhráva. Skladba ostáva na karte
+ * [KEEP_TRACK_MS] (pozícia sa dopočítava), až potom sa zmaže („Hudba z mobilu“).
  * Protokol je opísaný aj v doplnku (`Protocol.kt`, `RadioServer.kt`) – meniť obe strany naraz.
  */
 object PhoneHttp {
     const val PORT = 47802
     private const val TAG = "PolarisLink"
+
+    // ---------------------------------------------------------------- intervaly (jediné miesto, ukazuje ich aj dialóg)
+    /** `/now`, keď mobil odpovedá. */
+    const val POLL_NOW_MS = 1000L
+    /** `/now` na poslednú IP počas výpadku. */
+    const val RETRY_LAST_IP_MS = 500L
+    /** Timeouty `/now` (spojenie / čítanie). */
+    const val NOW_CONNECT_TIMEOUT_MS = 1000
+    const val NOW_READ_TIMEOUT_MS = 2000
+    /** Toľko bez úspešnej odpovede = mobil stratený (príkazy aj TCP `state` idú potom cez zálohu). */
+    const val LOST_AFTER_MS = 8000L
+    /** Sken siete sa spúšťa (paralelne s poslednou IP) po toľkom neúspechu poslednej IP. */
+    const val SCAN_AFTER_MS = 8000L
+    /** Pauza medzi kolami skenu. */
+    const val SCAN_INTERVAL_MS = 5000L
+    /** Skladba ostáva na karte počas výpadku tak dlho, potom „Hudba z mobilu“. */
+    const val KEEP_TRACK_MS = 30_000L
     private const val PING_TIMEOUT = 300
-    private const val NOW_TIMEOUT = 800
     private const val ART_TIMEOUT = 2000
     private const val WORKERS = 32
-    /** Skladba z /now platí 4 s od poslednej úspešnej odpovede. */
-    const val FRESH_MS = 4000L
+    private const val MAX_EVENTS = 40
+
+    /** Konštanty ako text (dialóg „Spojenie s mobilom“, diagnostika). */
+    fun intervalsText(): String =
+        "POLL_NOW_MS=$POLL_NOW_MS, RETRY_LAST_IP_MS=$RETRY_LAST_IP_MS, LOST_AFTER_MS=$LOST_AFTER_MS, " +
+            "SCAN_AFTER_MS=$SCAN_AFTER_MS, SCAN_INTERVAL_MS=$SCAN_INTERVAL_MS, KEEP_TRACK_MS=$KEEP_TRACK_MS, " +
+            "/now timeout $NOW_CONNECT_TIMEOUT_MS/$NOW_READ_TIMEOUT_MS ms"
 
     private val _status = MutableStateFlow(PhoneHttpStatus())
     val status: StateFlow<PhoneHttpStatus> = _status.asStateFlow()
@@ -87,6 +121,10 @@ object PhoneHttp {
     /** elapsedRealtime poslednej úspešnej odpovede /now (0 = nikdy). */
     @Volatile var lastOkAt = 0L
         private set
+
+    /** Posledná funkčná IP mobilu – po chybe sa nezabúda (zmení ju iba ručná IP alebo sken, ktorý nájde inú). */
+    @Volatile private var currentIp: String? = null
+    @Volatile private var currentDevice = ""
 
     private var scope: CoroutineScope? = null
     private var job: Job? = null
@@ -96,7 +134,11 @@ object PhoneHttp {
     private val wake = Channel<Unit>(Channel.CONFLATED)
     @Volatile private var researchRequested = false
 
-    fun isFresh(): Boolean = lastOkAt > 0 && SystemClock.elapsedRealtime() - lastOkAt < FRESH_MS
+    /** Mobil odpovedal pred menej ako [LOST_AFTER_MS] (HTTP má prednosť pred TCP zálohou). */
+    fun isFresh(): Boolean = lastOkAt > 0 && SystemClock.elapsedRealtime() - lastOkAt < LOST_AFTER_MS
+
+    /** Skladba z /now sa ešte zobrazuje (výpadok kratší ako [KEEP_TRACK_MS]). */
+    fun trackValid(): Boolean = lastOkAt > 0 && SystemClock.elapsedRealtime() - lastOkAt < KEEP_TRACK_MS
 
     fun isRunning(): Boolean = job?.isActive == true
 
@@ -108,8 +150,12 @@ object PhoneHttp {
         appContext = context.applicationContext
         val sc = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = sc
-        val prevScans = _status.value.scans
-        _status.value = PhoneHttpStatus(running = true, phase = "Štart", scans = prevScans, startedTime = fmt.format(Date()))
+        val prev = _status.value
+        _status.value = PhoneHttpStatus(
+            running = true, phase = "Štart", scans = prev.scans, startedTime = fmt.format(Date()),
+            errorsTotal = prev.errorsTotal, outages = prev.outages, longestOutageMs = prev.longestOutageMs,
+            longestOutageAt = prev.longestOutageAt, events = prev.events,
+        )
         job = sc.launch { mainLoop() }
         Log.i(TAG, "HTTP: hľadám mobil (port $PORT)")
     }
@@ -120,8 +166,9 @@ object PhoneHttp {
         scope = null
         job = null
         lastOkAt = 0
+        currentIp = null
         PhoneLink.setHttpTrack(null)
-        _status.value = PhoneHttpStatus(running = false, phase = "Vypnuté", scans = _status.value.scans)
+        _status.value = _status.value.copy(running = false, phoneIp = null, phase = "Vypnuté", outageSince = 0, errorsInRow = 0, trying = "")
     }
 
     /** Hneď začni hľadať nanovo (napr. po zadaní ručnej IP). */
@@ -132,13 +179,13 @@ object PhoneHttp {
 
     /** Príkaz do mobilu; vracia false, ak mobil cez HTTP nie je pripojený. */
     fun command(c: String): Boolean {
-        val ip = _status.value.phoneIp ?: return false
+        val ip = currentIp ?: return false
         if (!isFresh()) return false
         val sc = scope ?: return false
         val arg = if (c == "toggle") "play_pause" else c
         sc.launch {
-            val r = get(ip, "/cmd?c=$arg", NOW_TIMEOUT)
-            if (r?.code != 200) Log.w(TAG, "HTTP príkaz $arg: ${r?.code ?: "bez odpovede"}")
+            val r = fetch(ip, "/cmd?c=$arg", NOW_CONNECT_TIMEOUT_MS, NOW_READ_TIMEOUT_MS)
+            if (r.response?.code != 200) Log.w(TAG, "HTTP príkaz $arg: ${r.response?.code ?: r.error}")
         }
         return true
     }
@@ -152,9 +199,9 @@ object PhoneHttp {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                // slučka nesmie potichu skončiť – zaznamenaj a pokračuj
+                // slučka nesmie potichu skončiť – zaznamenaj a pokračuj (IP mobilu ostáva)
                 Log.w(TAG, "HTTP slučka: $e")
-                update { it.copy(phoneIp = null, lastError = "${fmt.format(Date())} slučka: ${e.javaClass.simpleName}: ${e.message}") }
+                update { it.copy(lastError = "${fmt.format(Date())} slučka: ${e.javaClass.simpleName}: ${e.message}") }
                 delay(3000)
             }
         }
@@ -162,56 +209,172 @@ object PhoneHttp {
 
     private suspend fun searchAndPoll() {
         val prefs = appContext!!.getSharedPreferences("polaris_phone", Context.MODE_PRIVATE)
-        researchRequested = false
-        // 1. nájdi mobil
-        val ip = scan(prefs)
-        if (ip == null) {
-            update { it.copy(phoneIp = null, trying = "", phase = "Mobil nenájdený (${it.candidates} adries), ďalší pokus o 10 s") }
-            withTimeoutOrNull(10_000) { wake.receive() }
+        if (researchRequested) {
+            researchRequested = false
+            currentIp = null // ručná IP sa zmenila – hľadaj nanovo
+        }
+        val known = currentIp
+        if (known == null) {
+            // 1. IP mobilu nepoznáme (štart / zmena ručnej IP) → sken každých SCAN_INTERVAL_MS
+            val ip = scan(prefs)
+            if (ip == null) {
+                update {
+                    it.copy(
+                        phoneIp = null, trying = "",
+                        phase = "Mobil nenájdený (${it.candidates} adries), ďalší pokus o ${SCAN_INTERVAL_MS / 1000} s",
+                    )
+                }
+                withTimeoutOrNull(SCAN_INTERVAL_MS) { wake.receive() }
+                return
+            }
+            connected(ip, prefs)
             return
         }
+        // 2. pýtaj sa poslednej IP (aj počas výpadku), sken iba paralelne
+        poll(known, prefs)
+    }
+
+    /** Mobil odpovedal na /ping na [ip] – zapamätaj IP, zariadenie a IP, ktoré hlási. */
+    private fun connected(ip: String, prefs: android.content.SharedPreferences) {
         val pingJson = ping(ip)
         val device = pingJson?.optString("device").orEmpty()
         val ips = pingJson?.optJSONArray("ips")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty()
             .filter { isPrivateIpv4(it) }
         prefs.edit().putString("ip", ip).putString("ips", ips.joinToString(",")).apply()
         Log.i(TAG, "HTTP: mobil $ip ($device) ips=$ips")
-        update { it.copy(phoneIp = ip, device = device, phase = "Pripojené", trying = "", errorsInRow = 0) }
+        currentIp = ip
+        currentDevice = device
+        update { it.copy(phoneIp = ip, device = device, phase = "Pripojené", trying = "") }
+    }
 
-        // 2. pýtaj sa každú sekundu
-        var errors = 0
+    private suspend fun poll(ip0: String, prefs: android.content.SharedPreferences) = coroutineScope {
+        var ip = ip0
         var artId = ""
-        while (currentCoroutineContext().isActive && !researchRequested) {
-            val t0 = SystemClock.elapsedRealtime()
-            val r = get(ip, "/now", NOW_TIMEOUT)
-            val j = r?.takeIf { it.code == 200 }?.let { runCatching { JSONObject(it.text()) }.getOrNull() }
-            if (j != null) {
-                errors = 0
-                lastOkAt = SystemClock.elapsedRealtime()
-                val text = r.text()
-                update { it.copy(lastResponse = text.take(300), lastOkTime = fmt.format(Date()), errorsInRow = 0, phase = "Pripojené") }
-                val id = j.optString("artId")
-                PhoneLink.setHttpTrack(j, device.ifBlank { "Mobil" } + " ($ip)")
-                if (id != artId) {
-                    artId = id
-                    if (id.isNotEmpty() && !PhoneLink.hasArt(id)) fetchArt(ip, id)
+        var scanJob: Job? = null
+        /** Paralelný sken našiel mobil na inej IP. */
+        val found = Channel<String>(Channel.CONFLATED)
+        var lostLogged = false
+        try {
+            while (isActive && !researchRequested) {
+                found.tryReceive().getOrNull()?.let { newIp ->
+                    if (newIp != ip) {
+                        addEvent("mobil nájdený na novej IP $newIp (predtým $ip)")
+                        connected(newIp, prefs)
+                        ip = newIp
+                        artId = ""
+                    }
                 }
-            } else {
-                errors++
-                val why = if (r == null) "bez odpovede" else "HTTP ${r.code}"
-                update { it.copy(errorsInRow = errors, errorsTotal = it.errorsTotal + 1, lastError = "${fmt.format(Date())} $ip/now $why") }
-                if (!isFresh()) PhoneLink.setHttpTrack(null)
-                if (errors >= 3) {
-                    Log.i(TAG, "HTTP: mobil $ip stratený")
-                    PhoneLink.setHttpTrack(null)
-                    lastOkAt = 0
-                    update { it.copy(phoneIp = null, phase = "Mobil stratený – hľadám") }
-                    return
+                val t0 = SystemClock.elapsedRealtime()
+                val res = fetch(ip, "/now", NOW_CONNECT_TIMEOUT_MS, NOW_READ_TIMEOUT_MS)
+                val r = res.response
+                var err = res.error
+                val j = when {
+                    r == null -> null
+                    r.code != 200 -> null.also { err = "HTTP ${r.code}" }
+                    else -> runCatching { JSONObject(r.text()) }.getOrNull().also { if (it == null) err = "zlý JSON" }
                 }
+                val now = SystemClock.elapsedRealtime()
+                if (r != null && j != null) {
+                    scanJob?.cancel()
+                    scanJob = null
+                    lostLogged = false
+                    onOk(ip, r.text(), now)
+                    val id = j.optString("artId")
+                    PhoneLink.setHttpTrack(j, currentDevice.ifBlank { "Mobil" } + " ($ip)")
+                    if (id != artId) {
+                        artId = id
+                        if (id.isNotEmpty() && !PhoneLink.hasArt(id)) fetchArt(ip, id)
+                    }
+                    delay((POLL_NOW_MS - (SystemClock.elapsedRealtime() - t0)).coerceAtLeast(50))
+                    continue
+                }
+                // ---- chyba: IP si pamätáme a skúšame ju znova o RETRY_LAST_IP_MS
+                val since = onError(ip, err ?: "chyba", now)
+                val down = now - since
+                if (down >= KEEP_TRACK_MS) PhoneLink.setHttpTrack(null) // až teraz „Hudba z mobilu“
+                if (down >= LOST_AFTER_MS && !lostLogged) {
+                    lostLogged = true
+                    Log.i(TAG, "HTTP: mobil $ip stratený (${secs(down)}) – skúšam ďalej + sken")
+                    addEvent("mobil stratený po ${secs(down)} – skúšam $ip ďalej, sken siete paralelne")
+                }
+                if (down >= SCAN_AFTER_MS && scanJob?.isActive != true) {
+                    val lastIp = ip
+                    scanJob = launch {
+                        while (isActive) {
+                            val f = scan(prefs)
+                            if (f != null && f != lastIp) {
+                                found.trySend(f)
+                                break
+                            }
+                            delay(SCAN_INTERVAL_MS)
+                        }
+                    }
+                }
+                val scanning = scanJob?.isActive == true
+                update {
+                    it.copy(
+                        phase = (if (down >= LOST_AFTER_MS) "Mobil stratený" else "Výpadok") +
+                            " ${secs(down)} – skúšam $ip každých $RETRY_LAST_IP_MS ms" +
+                            (if (scanning) " + sken siete (skúšam ${it.trying})" else ""),
+                    )
+                }
+                delay((RETRY_LAST_IP_MS - (SystemClock.elapsedRealtime() - t0)).coerceAtLeast(50))
             }
-            delay((1000 - (SystemClock.elapsedRealtime() - t0)).coerceAtLeast(50))
+        } finally {
+            scanJob?.cancel()
         }
     }
+
+    private fun onOk(ip: String, text: String, now: Long) {
+        val st = _status.value
+        if (st.outageSince > 0) {
+            val dur = now - st.outageSince
+            val from = fmt.format(Date(System.currentTimeMillis() - dur))
+            val to = fmt.format(Date())
+            Log.i(TAG, "HTTP: mobil $ip opäť odpovedá po ${secs(dur)}")
+            addEvent("OK – obnovené po ${secs(dur)} ($from–$to, ${st.errorsInRow} chýb)")
+            update {
+                val longer = dur > it.longestOutageMs
+                it.copy(
+                    outages = it.outages + 1, outageSince = 0,
+                    longestOutageMs = if (longer) dur else it.longestOutageMs,
+                    longestOutageAt = if (longer) "$from–$to" else it.longestOutageAt,
+                )
+            }
+        }
+        lastOkAt = now
+        update {
+            it.copy(
+                lastResponse = text.take(300), lastOkTime = fmt.format(Date()), errorsInRow = 0,
+                phase = "Pripojené", phoneIp = ip, outageSince = 0,
+            )
+        }
+    }
+
+    /** Zaznamená chybu; vracia elapsedRealtime začiatku výpadku (posledná úspešná odpoveď). */
+    private fun onError(ip: String, type: String, now: Long): Long {
+        var since = 0L
+        update {
+            since = when {
+                it.outageSince > 0 -> it.outageSince
+                lastOkAt > 0 -> lastOkAt
+                else -> now
+            }
+            it.copy(
+                errorsInRow = it.errorsInRow + 1, errorsTotal = it.errorsTotal + 1, outageSince = since,
+                lastError = "${fmt.format(Date())} $ip/now $type",
+            )
+        }
+        addEvent("$type · výpadok ${secs(now - since)}")
+        return since
+    }
+
+    private fun addEvent(text: String) {
+        val line = "${fmt.format(Date())} $text"
+        update { it.copy(events = (listOf(line) + it.events).take(MAX_EVENTS)) }
+    }
+
+    fun secs(ms: Long): String = String.format(Locale.ROOT, "%.1f s", ms / 1000.0)
 
     /** Jedno kolo hľadania: 32 súbežných /ping nad zoznamom kandidátov, prvá odpoveď vyhráva. */
     private suspend fun scan(prefs: android.content.SharedPreferences): String? = coroutineScope {
@@ -219,7 +382,7 @@ object PhoneHttp {
         update {
             it.copy(
                 scans = it.scans + 1, candidates = c.ips.size, trying = c.ips.firstOrNull().orEmpty(), sources = c.sources,
-                phase = searchingText(c.ips.size, c.ips.firstOrNull().orEmpty()),
+                phase = if (it.outageSince > 0) it.phase else searchingText(c.ips.size, c.ips.firstOrNull().orEmpty()),
             )
         }
         val queue = Channel<String>(Channel.UNLIMITED)
@@ -230,11 +393,12 @@ object PhoneHttp {
         val workers = List(WORKERS) {
             launch {
                 for (ip in queue) {
-                    if (found.isCompleted) break
+                    // kanál má prvky -> iterácia nesuspenduje a zrušenie (mobil sa medzitým ozval) by sa nezachytilo
+                    if (found.isCompleted || !isActive) break
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastUi > 200) {
                         lastUi = now
-                        update { st -> st.copy(trying = ip, phase = searchingText(c.ips.size, ip)) }
+                        update { st -> st.copy(trying = ip, phase = if (st.outageSince > 0) st.phase else searchingText(c.ips.size, ip)) }
                     }
                     if (ping(ip) != null) {
                         found.complete(ip)
@@ -332,14 +496,14 @@ object PhoneHttp {
     }.getOrElse { emptyList() }
 
     private fun fetchArt(ip: String, id: String) {
-        val r = get(ip, "/art", ART_TIMEOUT, maxBytes = 512 * 1024)
+        val r = fetch(ip, "/art", ART_TIMEOUT, maxBytes = 512 * 1024).response
         if (r?.code != 200) return
         val img = runCatching { BitmapFactory.decodeByteArray(r.body, 0, r.body.size)?.asImageBitmap() }.getOrNull() ?: return
         PhoneLink.putArt(id, img)
     }
 
     private fun ping(ip: String): JSONObject? {
-        val r = get(ip, "/ping", PING_TIMEOUT, readTimeout = 600) ?: return null
+        val r = fetch(ip, "/ping", PING_TIMEOUT, readTimeout = 600).response ?: return null
         if (r.code != 200) return null
         return runCatching { JSONObject(r.text()) }.getOrNull()?.takeIf { it.optString("name") == "PolarisAddon" }
     }
@@ -363,6 +527,12 @@ object PhoneHttp {
         appendLine("  Kandidáti: ${s.candidates} (${s.sources})")
         appendLine("  Posledná odpoveď: ${s.lastOkTime.ifEmpty { "-" }} ${s.lastResponse}")
         appendLine("  Chyby: ${s.errorsInRow} po sebe, ${s.errorsTotal} spolu · posledná: ${s.lastError.ifEmpty { "-" }}")
+        appendLine(
+            "  Výpadky: ${s.outages}, najdlhší ${secs(s.longestOutageMs)} ${s.longestOutageAt}" +
+                (if (s.outageSince > 0) " · práve trvá ${secs(SystemClock.elapsedRealtime() - s.outageSince)}" else ""),
+        )
+        appendLine("  Intervaly: ${intervalsText()}")
+        if (s.events.isNotEmpty()) appendLine("  Záznam (najnovšie prvé):\n    " + s.events.joinToString("\n    "))
     }
 
     private fun update(f: (PhoneHttpStatus) -> PhoneHttpStatus) {
@@ -375,11 +545,16 @@ object PhoneHttp {
         fun text() = String(body, Charsets.UTF_8)
     }
 
-    /** Jednoduchý HTTP/1.0 GET cez socket; null pri chybe / timeoute. */
-    private fun get(ip: String, path: String, timeout: Int, readTimeout: Int = timeout, maxBytes: Int = 64 * 1024): Response? {
+    /** Odpoveď alebo typ chyby. */
+    class Fetch(val response: Response?, val error: String?)
+
+    /** Jednoduchý HTTP/1.0 GET cez socket; pri chybe typ: timeout (spojenie / čítanie), refused, EOF, nedostupná sieť… */
+    private fun fetch(ip: String, path: String, timeout: Int, readTimeout: Int = timeout, maxBytes: Int = 64 * 1024): Fetch {
         val s = Socket()
+        var connected = false
         return try {
             s.connect(InetSocketAddress(InetAddress.getByName(ip), PORT), timeout)
+            connected = true
             s.soTimeout = readTimeout
             s.tcpNoDelay = true
             s.getOutputStream().apply {
@@ -394,19 +569,32 @@ object PhoneHttp {
                 val n = input.read(tmp)
                 if (n < 0) break
                 buf.write(tmp, 0, n)
-                if (buf.size() > maxBytes) return null
-                if (SystemClock.elapsedRealtime() > deadline) return null
+                if (buf.size() > maxBytes) return Fetch(null, "príliš veľká odpoveď")
+                if (SystemClock.elapsedRealtime() > deadline) return Fetch(null, "timeout (čítanie)")
             }
             val all = buf.toByteArray()
             val sep = indexOf(all, "\r\n\r\n".toByteArray())
-            if (sep < 0) return null
+            if (sep < 0) return Fetch(null, if (all.isEmpty()) "EOF" else "EOF (neúplná hlavička, ${all.size} B)")
             val head = String(all, 0, sep, Charsets.ISO_8859_1)
-            val code = head.lineSequence().first().split(' ').getOrNull(1)?.toIntOrNull() ?: return null
-            Response(code, all.copyOfRange(sep + 4, all.size))
-        } catch (_: Exception) {
-            null
+            val code = head.lineSequence().first().split(' ').getOrNull(1)?.toIntOrNull()
+                ?: return Fetch(null, "zlá hlavička")
+            Fetch(Response(code, all.copyOfRange(sep + 4, all.size)), null)
+        } catch (e: Exception) {
+            Fetch(null, errorType(e, connected))
         } finally {
             runCatching { s.close() }
+        }
+    }
+
+    private fun errorType(e: Exception, connected: Boolean): String {
+        val m = e.message.orEmpty()
+        return when {
+            e is java.net.SocketTimeoutException -> if (connected) "timeout (čítanie)" else "timeout (spojenie)"
+            m.contains("ECONNREFUSED") || m.contains("refused", ignoreCase = true) -> "refused"
+            m.contains("EHOSTUNREACH") || m.contains("ENETUNREACH") || e is java.net.NoRouteToHostException -> "nedostupná sieť"
+            m.contains("ECONNRESET") || m.contains("reset", ignoreCase = true) -> "reset"
+            e is java.io.EOFException -> "EOF"
+            else -> "${e.javaClass.simpleName}: ${m.take(80)}"
         }
     }
 
