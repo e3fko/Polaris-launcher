@@ -108,11 +108,14 @@ object PhoneHttp {
     private const val ART_TIMEOUT = 2000
     private const val WORKERS = 32
     private const val MAX_EVENTS = 40
+    /** Mobil hlási prázdny názov (Spotify medzi skladbami) – skladba ostáva na karte toľko, potom sa zmaže. */
+    const val EMPTY_GRACE_MS = 15_000L
 
     /** Konštanty ako text (dialóg „Spojenie s mobilom“, diagnostika). */
     fun intervalsText(): String =
         "POLL_NOW_MS=$POLL_NOW_MS, RETRY_LAST_IP_MS=$RETRY_LAST_IP_MS, LOST_AFTER_MS=$LOST_AFTER_MS, " +
             "SCAN_AFTER_MS=$SCAN_AFTER_MS, SCAN_INTERVAL_MS=$SCAN_INTERVAL_MS, KEEP_TRACK_MS=$KEEP_TRACK_MS, " +
+            "EMPTY_GRACE_MS=$EMPTY_GRACE_MS, " +
             "/now timeout $NOW_CONNECT_TIMEOUT_MS/$NOW_READ_TIMEOUT_MS ms"
 
     private val _status = MutableStateFlow(PhoneHttpStatus())

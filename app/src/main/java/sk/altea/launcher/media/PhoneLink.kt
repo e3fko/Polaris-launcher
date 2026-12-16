@@ -498,16 +498,32 @@ object PhoneLink {
         if (t != null && t.artId == id) _track.value = t.copy(art = img)
     }
 
+    /** elapsedRealtime prvej /now s prázdnym názvom v rade (0 = názov je). */
+    @Volatile private var emptySince = 0L
+
     /** Odpoveď `/now` z mobilu (null = mobil stratený / odpoveď zastaraná). */
     fun setHttpTrack(j: JSONObject?, device: String = "") {
         if (j == null) {
+            emptySince = 0
             if (_track.value?.viaHttp == true) _track.value = null
             return
         }
         val title = j.optString("title")
-        if (title.isBlank() && !j.optBoolean("playing")) {
-            _track.value = null // mobil nič neprehráva
+        if (title.isBlank()) {
+            // v2.19: Spotify pri prepínaní skladby / obnove relácie na chvíľu nemá názov – karta nemá hneď zmiznúť.
+            // Prázdny názov zmaže skladbu až po PhoneHttp.EMPTY_GRACE_MS v kuse.
+            val now = SystemClock.elapsedRealtime()
+            if (emptySince == 0L) emptySince = now
+            val prevT = _track.value
+            if (prevT == null || !prevT.viaHttp || now - emptySince >= PhoneHttp.EMPTY_GRACE_MS) {
+                if (prevT != null) Log.i(TAG, "HTTP: mobil nehrá nič (prázdny názov ${PhoneHttp.secs(now - emptySince)})")
+                _track.value = null // mobil nič neprehráva
+            }
             return
+        }
+        if (emptySince > 0) {
+            Log.i(TAG, "HTTP: názov skladby späť po ${PhoneHttp.secs(SystemClock.elapsedRealtime() - emptySince)}")
+            emptySince = 0
         }
         val artId = j.optString("artId")
         val prev = _track.value

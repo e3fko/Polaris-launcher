@@ -139,6 +139,10 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   - pasca: workery skenu čítajú z kanála s prvkami bez suspendovania → zrušenie treba kontrolovať (`!isActive`).
   Overené v emulátore: výpadok 13 s → obnovené 0,4 s po návrate servera; 38 s → skladba do 30 s s bežiacim priebehom,
   potom prázdna karta (v emulátore nie je ZLink, preto nie „Hudba z mobilu“). V aute neoverené.
+- **v2.19 – skladba z mobilu na chvíľu mizla (2026-12-16, s Addon 1.4):** `PhoneLink.setHttpTrack` pri prázdnom názve
+  (Spotify medzi skladbami / obnova relácie) kartu nemaže hneď, ale až po `PhoneHttp.EMPTY_GRACE_MS` (15 s) v kuse
+  (`emptySince`, log „názov skladby späť po …“ / „mobil nehrá nič“). Dlhé výpadky (Doze v mobile) rieši addon 1.4
+  službou na popredí. Overené v emulátore (6 s → karta ostala, 22 s → zmizla po 15,9 s); v aute neoverené.
 - **Strata GPS:** `SpeedRepository` po 5,5 s bez polohy nastaví `fixLost` + rýchlosť 0 (každá obrazovka sa prekreslí).
 - Emulátor: GNSS HAL opakuje posledný `geo fix` každú sekundu – stratu signálu simuluj
   `adb shell cmd location set-location-enabled false`. Rýchlosť: `geo fix lon lat alt sats uzly`.
