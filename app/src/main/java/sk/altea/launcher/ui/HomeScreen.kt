@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import sk.altea.launcher.KeepBarsHidden
 import sk.altea.launcher.LauncherViewModel
 import sk.altea.launcher.MapOwner
 import sk.altea.launcher.Screen
@@ -226,7 +227,7 @@ private fun MapCard(vm: LauncherViewModel, gps: GpsState, hasFix: Boolean, onImp
                         bearing = gps.bearing,
                         hasFix = hasFix,
                         follow = vm.mapFollow,
-                        zoom = vm.mapZoom,
+                        zoom = vm.shownZoom,
                         dark = vm.isMapDark(System.currentTimeMillis() / 60_000L * 60_000L, gps.lat, gps.lon),
                         onUserMove = vm::onMapUserMove,
                         onZoomChanged = vm::onMapZoomChanged,
@@ -630,7 +631,10 @@ private fun PhoneDiagDialog(vm: LauncherViewModel, onDismiss: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Spojenie s mobilom") },
+        title = {
+            KeepBarsHidden()
+            Text("Spojenie s mobilom")
+        },
         text = {
             val lines = buildList {
                 add("Prepínač: " + (if (enabled) "zapnutý" else "VYPNUTÝ (Nastavenia → Hudba)"))

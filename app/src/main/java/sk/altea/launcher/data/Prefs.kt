@@ -1,6 +1,7 @@
 package sk.altea.launcher.data
 
 import android.content.Context
+import sk.altea.launcher.location.AutoZoom
 
 /** Jednoduché ukladanie nastavení launchera. */
 class Prefs(context: Context) {
@@ -27,6 +28,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("statusBarSpace", false)
         set(v) = sp.edit().putBoolean("statusBarSpace", v).apply()
 
+    /** Výška tohto miesta v dp; 0 = podľa systému. */
+    var statusBarDp: Int
+        get() = sp.getInt("statusBarDp", 0)
+        set(v) = sp.edit().putInt("statusBarDp", v).apply()
+
     var carName: String
         get() = sp.getString("carName", "Seat Altea") ?: "Seat Altea"
         set(v) = sp.edit().putString("carName", v).apply()
@@ -42,6 +48,15 @@ class Prefs(context: Context) {
     var mapZoom: Int
         get() = sp.getInt("mapZoom", 16)
         set(v) = sp.edit().putInt("mapZoom", v).apply()
+
+    /** Priblíženie mapy podľa rýchlosti a stupeň pre každé pásmo (AutoZoom.LABELS). */
+    var autoZoom: Boolean
+        get() = sp.getBoolean("autoZoom", true)
+        set(v) = sp.edit().putBoolean("autoZoom", v).apply()
+
+    var autoZoomLevels: List<Int>
+        get() = AutoZoom.DEFAULTS.mapIndexed { i, d -> sp.getInt("autoZoom_$i", d) }
+        set(v) = sp.edit().apply { v.forEachIndexed { i, z -> putInt("autoZoom_$i", z) } }.apply()
 
     var darkMap: Boolean
         get() = sp.getBoolean("darkMap", true)

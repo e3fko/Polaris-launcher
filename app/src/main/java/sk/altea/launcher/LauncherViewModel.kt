@@ -33,6 +33,7 @@ import sk.altea.launcher.data.SunCalc
 import sk.altea.launcher.data.TripRecord
 import sk.altea.launcher.data.AppRepository
 import sk.altea.launcher.data.Prefs
+import sk.altea.launcher.location.AutoZoom
 import sk.altea.launcher.location.SpeedRepository
 import sk.altea.launcher.media.MediaRepository
 import sk.altea.launcher.ui.DEFAULT_MAP_LAYERS
@@ -78,6 +79,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var statusBarSpace by mutableStateOf(prefs.statusBarSpace)
         private set
+    var statusBarDp by mutableIntStateOf(prefs.statusBarDp)
+        private set
     var carName by mutableStateOf(prefs.carName)
         private set
     var mediaAccess by mutableStateOf(false)
@@ -102,6 +105,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var mapZoom by mutableIntStateOf(prefs.mapZoom.coerceIn(MIN_ZOOM, MAX_ZOOM))
         private set
+    /** Priblíženie, ktoré mapa práve ukazuje: ručné ([mapZoom], uložené) alebo automatické podľa rýchlosti. */
+    var shownZoom by mutableIntStateOf(mapZoom)
+        private set
+    var autoZoom by mutableStateOf(prefs.autoZoom)
+        private set
+    var autoZoomLevels by mutableStateOf(prefs.autoZoomLevels.map { it.coerceIn(MIN_ZOOM, MAX_ZOOM) })
+        private set
+    private val zoomer = AutoZoom()
+    private var zoomFixMs = 0L
     var darkMap by mutableStateOf(prefs.darkMap)
         private set
 
@@ -146,6 +158,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         refreshApps()
+        viewModelScope.launch { speed.state.collect(::autoZoomTick) }
         // ukončená jazda -> kniha jázd
         speed.onTripFinished = { t, end, lat, lon ->
             car.addTrip(
@@ -382,11 +395,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- offline mapa ----------
 
-    fun zoomIn() = setZoom(mapZoom + 1)
-    fun zoomOut() = setZoom(mapZoom - 1)
+    fun zoomIn() = setZoom(shownZoom + 1)
+    fun zoomOut() = setZoom(shownZoom - 1)
 
     fun onMapUserMove() {
         mapFollow = false
+        zoomer.pause(android.os.SystemClock.elapsedRealtime())
         mapTouchCount++
     }
 
@@ -396,12 +410,44 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Zoom zmenený gestom priamo na mape. */
     fun onMapZoomChanged(z: Int) {
-        if (z != mapZoom) setZoom(z)
+        if (z != shownZoom) setZoom(z)
     }
 
+    /** Ručné priblíženie (tlačidlá, gesto) – uloží sa a automatiku na chvíľu pozastaví. */
     private fun setZoom(z: Int) {
         mapZoom = z.coerceIn(MIN_ZOOM, MAX_ZOOM)
         prefs.mapZoom = mapZoom
+        shownZoom = mapZoom
+        zoomer.pause(android.os.SystemClock.elapsedRealtime())
+    }
+
+    /** Každý nový stav GPS: bez signálu alebo bez rýchlosti ostáva priblíženie, aké je. */
+    private fun autoZoomTick(s: sk.altea.launcher.location.GpsState) {
+        if (s.fixLost || !s.speedKnown) return zoomer.onLost()
+        if (s.fixElapsedMs == zoomFixMs) return // zmenili sa iba satelity
+        zoomFixMs = s.fixElapsedMs
+        zoomer.onSpeed(s.speedKmh, s.fixElapsedMs)
+        if (!autoZoom || !mapFollow) return
+        val z = zoomer.step(shownZoom, autoZoomLevels, s.fixElapsedMs)
+        if (z == shownZoom) return
+        android.util.Log.i("PolarisZoom", "${s.speedKmh.roundToInt()} km/h: priblíženie $shownZoom -> $z")
+        shownZoom = z
+    }
+
+    fun updateAutoZoom(v: Boolean) {
+        autoZoom = v
+        prefs.autoZoom = v
+        zoomer.resume()
+        if (!v) shownZoom = mapZoom
+    }
+
+    fun updateAutoZoomLevel(range: Int, z: Int) = chooseAutoZoomLevels(
+        autoZoomLevels.toMutableList().also { it[range] = z.coerceIn(MIN_ZOOM, MAX_ZOOM) },
+    )
+
+    fun chooseAutoZoomLevels(v: List<Int>) {
+        autoZoomLevels = v
+        prefs.autoZoomLevels = v
     }
 
     fun updateDarkMap(v: Boolean) {
@@ -919,6 +965,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun updateStatusBarSpace(v: Boolean) {
         statusBarSpace = v
         prefs.statusBarSpace = v
+    }
+
+    fun updateStatusBarDp(v: Int) {
+        statusBarDp = v
+        prefs.statusBarDp = v
     }
 
     fun copyMediaDiagnostics() {

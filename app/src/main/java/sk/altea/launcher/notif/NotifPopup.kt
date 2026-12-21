@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import sk.altea.launcher.MainActivity
 import sk.altea.launcher.R
+import sk.altea.launcher.SystemBars
 
 /**
  * Krátke okienko s novým upozornením. S povolením „Zobrazovať cez iné aplikácie“ je to systémové okno (vidno ho aj cez
@@ -99,7 +100,7 @@ object NotifPopup {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = (14 * dm.density).toInt()
+            y = (14 * dm.density).toInt() + SystemBars.reservedTop(c)
             windowAnimations = android.R.style.Animation_Toast
             title = "PolarisPopup"
         }

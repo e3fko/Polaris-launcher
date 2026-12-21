@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import sk.altea.launcher.KeepBarsHidden
 import sk.altea.launcher.LauncherViewModel
 import sk.altea.launcher.Screen
 import sk.altea.launcher.data.AppInfo
@@ -101,6 +102,7 @@ fun AppPickerDialog(
         if (query.isBlank()) apps else apps.filter { it.label.contains(query.trim(), ignoreCase = true) }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        KeepBarsHidden()
         Column(
             Modifier
                 .fillMaxWidth(0.82f)

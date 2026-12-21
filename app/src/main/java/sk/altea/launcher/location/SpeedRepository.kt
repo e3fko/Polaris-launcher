@@ -32,6 +32,8 @@ data class GpsState(
     val satsVisible: Int = 0,
     /** Signál sa stratil (5 s bez polohy) – rýchlosť už neplatí. */
     val fixLost: Boolean = false,
+    /** Posledná poloha niesla aj rýchlosť (inak je speedKmh = 0 iba náhrada). */
+    val speedKnown: Boolean = false,
 )
 
 /** Palubný počítač – všetko sa počíta z GPS, funguje bez internetu a bez OBD. */
@@ -136,6 +138,7 @@ class SpeedRepository(private val context: Context) {
             altitude = if (location.hasAltitude()) location.altitude else _state.value.altitude,
             accuracyM = if (location.hasAccuracy()) location.accuracy else null,
             fixLost = false,
+            speedKnown = location.hasSpeed(),
         )
         staleHandler.removeCallbacks(staleCheck)
         staleHandler.postDelayed(staleCheck, 5_500)

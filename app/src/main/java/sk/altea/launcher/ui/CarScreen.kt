@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import sk.altea.launcher.KeepBarsHidden
 import sk.altea.launcher.LauncherViewModel
 import sk.altea.launcher.Screen
 import sk.altea.launcher.data.CarDataRepository
@@ -772,6 +773,7 @@ private fun FormDialog(
     content: @Composable () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        KeepBarsHidden()
         Column(
             Modifier
                 .fillMaxWidth(0.8f)
@@ -797,6 +799,7 @@ private fun FormDialog(
 @Composable
 private fun ConfirmDialog(text: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
+        KeepBarsHidden()
         Column(
             Modifier.clip(RoundedCornerShape(24.dp)).background(Palette.Dialog).padding(22.dp),
         ) {

@@ -74,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import sk.altea.launcher.AA_SLOT
+import sk.altea.launcher.KeepBarsHidden
 import sk.altea.launcher.LauncherViewModel
 import sk.altea.launcher.Screen
 import sk.altea.launcher.data.BackupManager
@@ -171,11 +172,7 @@ fun SettingsScreen(
                         "Skryje systémové lišty rádia (potiahnutím od okraja sa zobrazia)",
                         vm.fullscreen, vm::updateFullscreen,
                     )
-                    SwitchRow(
-                        "Miesto pre stavový riadok",
-                        "Zapni, iba ak hore niečo prekrýva launcher (na rádiu nechaj vypnuté)",
-                        vm.statusBarSpace, vm::updateStatusBarSpace,
-                    )
+                    BarSettings(vm)
 
                     Spacer(Modifier.height(18.dp))
                     SectionLabel("Jas displeja")
@@ -300,6 +297,9 @@ fun SettingsScreen(
                         "Čo zobrazovať na mape",
                         "Zapnuté ${MAP_LAYERS.count { it.id in vm.mapLayers }} z ${MAP_LAYERS.size} – reštaurácie, vrcholy, názvy…",
                     ) { layersOpen = true }
+
+                    Spacer(Modifier.height(10.dp))
+                    AutoZoomSettings(vm)
                 }
             }
 
@@ -528,7 +528,10 @@ private fun RestoreConfirm(vm: LauncherViewModel, label: String) {
     AlertDialog(
         onDismissRequest = { vm.restorePending = null },
         containerColor = Palette.Dialog,
-        title = { Text("Obnoviť zálohu?") },
+        title = {
+            KeepBarsHidden()
+            Text("Obnoviť zálohu?")
+        },
         text = {
             Text(
                 "$label\n\nSúčasné jazdy, tankovania, pripomienky a nastavenia sa prepíšu údajmi zo zálohy. " +
@@ -560,6 +563,7 @@ private fun PhoneNotifSettings(vm: LauncherViewModel) {
             else "Iba v launcheri – cez Android Auto treba povoliť „Zobrazovať cez iné aplikácie“ (vpravo)",
             popups, n::setPopups,
         )
+        NotifSoundSettings()
         ActionRow(
             Icons.Rounded.Link,
             if (device == null) "Spárovať s mobilom" else "Spárované: $device",
@@ -663,7 +667,7 @@ private fun MapLayersPicker(vm: LauncherViewModel) {
 
 /** Rad tlačidiel na výber jednej hodnoty (rovnaký štýl ako výber času spánku). */
 @Composable
-private fun <T> ChoiceRow(values: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
+internal fun <T> ChoiceRow(values: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         values.forEach { v ->
             val sel = v == selected
@@ -679,7 +683,7 @@ private fun <T> ChoiceRow(values: List<T>, selected: T, label: (T) -> String, on
 }
 
 @Composable
-private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -705,7 +709,7 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChan
 }
 
 @Composable
-private fun ActionRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+internal fun ActionRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     Row(
         Modifier

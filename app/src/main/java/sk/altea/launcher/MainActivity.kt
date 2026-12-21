@@ -19,11 +19,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
@@ -34,6 +33,7 @@ import sk.altea.launcher.ui.theme.AlteaTheme
 class MainActivity : ComponentActivity() {
 
     private val vm: LauncherViewModel by viewModels()
+    private lateinit var bars: SystemBars
 
     private val locationRequest =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -126,6 +126,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AndroidGraphicFactory.createInstance(application)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        bars = SystemBars(this)
+        bars.setEnabled(vm.fullscreen) // hneď, nie až po prvom vykreslení
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
@@ -163,7 +165,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleOpenNotifs(intent)
 
         setContent {
-            LaunchedEffect(vm.fullscreen) { applyFullscreen(vm.fullscreen) }
+            LaunchedEffect(vm.fullscreen) { bars.setEnabled(vm.fullscreen) }
             // jas podľa slnka – prepočet každú minútu (beží, aj keď je launcher na pozadí)
             LaunchedEffect(vm.autoBrightness, vm.brightDay, vm.brightNight, vm.canWriteSettings) {
                 if (!vm.autoBrightness) {
@@ -175,16 +177,18 @@ class MainActivity : ComponentActivity() {
                     delay(60_000)
                 }
             }
-            AlteaTheme(accent = vm.accentColor) {
-                LauncherRoot(
-                    vm = vm,
-                    onRequestLocation = ::requestLocation,
-                    onImportMap = ::pickMap,
-                    onExportTrips = ::exportTrips,
-                    onEnableBt = ::enableBt,
-                    onPickBackupDir = ::pickBackupDir,
-                    onRestoreBackup = ::pickRestore,
-                )
+            CompositionLocalProvider(LocalSystemBars provides bars) {
+                AlteaTheme(accent = vm.accentColor) {
+                    LauncherRoot(
+                        vm = vm,
+                        onRequestLocation = ::requestLocation,
+                        onImportMap = ::pickMap,
+                        onExportTrips = ::exportTrips,
+                        onEnableBt = ::enableBt,
+                        onPickBackupDir = ::pickBackupDir,
+                        onRestoreBackup = ::pickRestore,
+                    )
+                }
             }
         }
     }
@@ -192,12 +196,26 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         vm.onStart()
-        applyFullscreen(vm.fullscreen)
         // naraz sa dá pýtať iba jedno povolenie – najprv poloha, úložisko pri ďalšom štarte
         if (Build.VERSION.SDK_INT <= 29 && vm.speed.hasPermission() && vm.shouldAskStorage()) {
             storageByUser = false
             storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        bars.onResume()
+    }
+
+    override fun onPause() {
+        bars.onPause()
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) bars.onFocus()
     }
 
     override fun onStop() {
@@ -219,6 +237,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        bars.destroy()
         runCatching { unregisterReceiver(packageReceiver) }
         runCatching { unregisterReceiver(phoneReceiver) }
         runCatching { unregisterReceiver(screenReceiver) }
@@ -356,16 +375,6 @@ class MainActivity : ComponentActivity() {
         if (lp.screenBrightness != level) {
             lp.screenBrightness = level
             window.attributes = lp
-        }
-    }
-
-    private fun applyFullscreen(on: Boolean) {
-        val c = WindowCompat.getInsetsController(window, window.decorView)
-        if (on) {
-            c.hide(WindowInsetsCompat.Type.systemBars())
-            c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        } else {
-            c.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 }

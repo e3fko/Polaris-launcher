@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import sk.altea.launcher.KeepBarsHidden
 import sk.altea.launcher.LauncherViewModel
 import sk.altea.launcher.Screen
 import sk.altea.launcher.notif.NotifPopup
@@ -251,6 +252,7 @@ fun PairDialog(onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        KeepBarsHidden()
         Row(
             Modifier.width(760.dp).clip(RoundedCornerShape(26.dp)).background(Palette.Dialog).padding(24.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),

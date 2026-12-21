@@ -52,7 +52,11 @@ private class MapHolder(
     var layers: Set<String>?,
     /** Značka domova (pod šípkou polohy). */
     val homeMarker: Marker,
+    val zoom: ZoomTracker,
 )
+
+/** Naposledy známe priblíženie – odlíši gesto používateľa od zmeny, ktorú si vyžiadal launcher. Iba hlavné vlákno. */
+private class ZoomTracker(var known: Int)
 
 /**
  * Offline mapa Mapsforge.
@@ -145,7 +149,10 @@ fun OfflineMap(
                 holder.homeMarker.isVisible = home != null
                 holder.homeMarker.requestRedraw()
             }
-            if (v.model.mapViewPosition.zoomLevel.toInt() != zoom) v.setZoomLevel(zoom.toByte())
+            if (v.model.mapViewPosition.zoomLevel.toInt() != zoom) {
+                holder.zoom.known = zoom
+                v.setZoomLevel(zoom.toByte()) // Mapsforge ho animuje 250 ms okolo stredu
+            }
             // zmena „Čo zobrazovať na mape“ -> nová téma na tej istej vrstve, staré dlaždice preč
             if (holder.layers != null && holder.layers != layers) {
                 holder.layers = layers
@@ -231,6 +238,7 @@ private fun createHolder(
     // kým nie je GPS, ukáž stred mapového súboru
     view.setCenter(center)
     view.setZoomLevel(9.toByte())
+    val tracker = ZoomTracker(9)
 
     // posun prstom -> prestaň sledovať polohu
     view.setOnTouchListener { _, ev ->
@@ -243,12 +251,18 @@ private fun createHolder(
     // zoom gestom -> zapíš do nastavení, nech tlačidlá +/- sedia
     view.model.mapViewPosition.addObserver(object : Observer {
         override fun onChange() {
-            val z = view.model.mapViewPosition.zoomLevel.toInt()
-            view.post { onZoom(z) }
+            // počas animácie volá vlákno Mapsforge – porovnáva sa až na hlavnom vlákne
+            view.post {
+                val z = view.model.mapViewPosition.zoomLevel.toInt()
+                if (z != tracker.known) {
+                    tracker.known = z
+                    onZoom(z)
+                }
+            }
         }
     })
 
-    return MapHolder(view, cache, store, marker, bitmaps, layer, if (outline) null else layers, homeMarker)
+    return MapHolder(view, cache, store, marker, bitmaps, layer, if (outline) null else layers, homeMarker, tracker)
 }
 
 /** Modrý kruh s bielou šípkou otočenou podľa smeru jazdy. */

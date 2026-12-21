@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -48,10 +49,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import sk.altea.launcher.AA_SLOT
+import sk.altea.launcher.KeepBarsHidden
 import sk.altea.launcher.LauncherViewModel
 import sk.altea.launcher.MapOwner
 import sk.altea.launcher.Screen
+import sk.altea.launcher.SystemBars
 import sk.altea.launcher.ui.theme.Palette
 
 /** Pauza medzi zničením jednej mapy a vytvorením druhej (vlákna Mapsforge sa zastavujú až ~400 ms). */
@@ -116,8 +120,10 @@ fun LauncherRoot(
             },
     ) {
         // Rádio má stavový riadok skrytý, no aj tak hlási jeho výšku -> bez tejto úpravy ostal hore prázdny pás.
-        val insets = if (vm.statusBarSpace) WindowInsets.safeDrawing
-        else WindowInsets.safeDrawing.exclude(WindowInsets.statusBars)
+        // „Miesto pre stavový riadok“ je preto pevná výška, nezávislá od toho, čo systém práve hlási.
+        val context = LocalContext.current
+        val reserved = SystemBars.reservedTop(context, vm.statusBarSpace, vm.statusBarDp)
+        val insets = WindowInsets.safeDrawing.exclude(WindowInsets.statusBars).union(WindowInsets(top = reserved))
         Box(Modifier.fillMaxSize().windowInsetsPadding(insets)) {
             HomeScreen(vm, onImportMap)
 
@@ -174,6 +180,7 @@ fun LauncherRoot(
 
         vm.lastCrash?.let { text ->
             Dialog(onDismissRequest = { vm.dismissCrash() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                KeepBarsHidden()
                 Column(
                     Modifier
                         .fillMaxWidth(0.85f)

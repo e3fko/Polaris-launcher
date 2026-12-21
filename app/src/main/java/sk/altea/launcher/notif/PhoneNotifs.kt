@@ -45,8 +45,6 @@ object PhoneNotifs {
     private const val TAG = "PolarisNotif"
     private const val PREFS = "altea_launcher"
     private const val POLL_MS = 2000L
-    /** Okienko iba pre naozaj čerstvé upozornenie; staršie (z výpadku) idú do zoznamu potichu. */
-    private const val POPUP_MAX_AGE_MS = 30_000L
     private const val MAX_BYTES = 1024 * 1024
     private val ICON_ID = Regex("[0-9a-f]{1,32}")
 
@@ -95,6 +93,7 @@ object PhoneNotifs {
         if (started) return
         started = true
         app = context.applicationContext
+        NotifSound.init(app)
         val sp = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         _enabled.value = sp.getBoolean("phoneNotifs", true)
         _popups.value = sp.getBoolean("phoneNotifPopup", true)
@@ -260,7 +259,7 @@ object PhoneNotifs {
                 iconId = o.optString("icon").takeIf { it.matches(ICON_ID) }.orEmpty(),
                 title = o.getString("title"), text = o.getString("text"), ts = o.getLong("ts"), tz = o.getInt("tz"),
             )
-            if (o.getLong("q") > silentUntil && o.getLong("age") < POPUP_MAX_AGE_MS) loud += n.id
+            if (SoundGate.isJustArrived(o.getLong("q"), silentUntil, o.getLong("age"))) loud += n.id
             Incoming(n, o.getBoolean("alert"))
         }
         if (incoming.isNotEmpty()) {
@@ -273,6 +272,8 @@ object PhoneNotifs {
             }
             val show = fresh.filter { it.id in loud }
             Log.i(TAG, "prijaté ${incoming.size}, nové ${fresh.size}, okienko ${show.size}")
+            // zvuk nezávisí od okienok ani od otvorenej obrazovky; tiché zmeny a zmazané v `fresh` nie sú
+            if (_enabled.value) NotifSound.onNew(show.size)
             if (show.isNotEmpty() && _popups.value && _enabled.value && !screenOpen) NotifPopup.show(app, show)
         }
         since = j.getLong("next") // až po uložení – pri chybe sa dávka vyžiada znova
