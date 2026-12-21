@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -63,7 +64,7 @@ fun LauncherRoot(
     onImportMap: () -> Unit,
     onExportTrips: () -> Unit,
     onEnableBt: () -> Unit,
-    onPickBackupDir: () -> Unit,
+    onPickBackupDir: (Boolean) -> Unit,
     onRestoreBackup: () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -159,6 +160,16 @@ fun LauncherRoot(
             ) {
                 SettingsScreen(vm, onRequestLocation, onImportMap, onEnableBt, onPickBackupDir, onRestoreBackup)
             }
+
+            AnimatedVisibility(
+                visible = vm.screen == Screen.NOTIFS,
+                enter = fadeIn() + slideInVertically { it / 10 },
+                exit = fadeOut() + slideOutVertically { it / 10 },
+            ) {
+                NotifScreen(vm)
+            }
+
+            InAppPopup(vm, Modifier.align(Alignment.TopCenter))
         }
 
         vm.lastCrash?.let { text ->

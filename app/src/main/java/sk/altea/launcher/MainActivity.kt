@@ -12,6 +12,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -26,6 +27,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
+import sk.altea.launcher.notif.NotifPopup
 import sk.altea.launcher.ui.LauncherRoot
 import sk.altea.launcher.ui.theme.AlteaTheme
 
@@ -52,11 +54,24 @@ class MainActivity : ComponentActivity() {
 
     /** Výber priečinka na USB kľúči pre dennú zálohu (trvalé povolenie zápisu). */
     private val backupTreePicker =
-        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setBackupTarget(it) } }
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            // skutočný výber človek nestihne zavrieť za zlomok sekundy – to je iba prázdna náhrada bez DocumentsUI
+            if (uri != null) vm.setBackupTarget(uri)
+            else if (SystemClock.elapsedRealtime() - pickerOpenedAt < 700) startDirectBackup()
+        }
+    private var pickerOpenedAt = 0L
+
+    /** Priamy režim zálohy: aj po odmietnutí sa skúsi aspoň priečinok aplikácie na kľúči. */
+    private val storagePermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { vm.backupNow(manual = storageByUser) }
+    private var storageByUser = false
 
     /** Výber ZIP zálohy na obnovu. */
     private val restorePicker =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.restoreBackup(it) } }
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) vm.askRestore(uri)
+            else if (SystemClock.elapsedRealtime() - pickerOpenedAt < 700) vm.openRestoreList()
+        }
 
     /** Zasunutý USB kľúč -> denná záloha (ak dnes ešte nebola). */
     private val mediaReceiver = object : BroadcastReceiver() {
@@ -144,6 +159,8 @@ class MainActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, mediaReceiver, mediaFilter, ContextCompat.RECEIVER_EXPORTED)
 
         if (!vm.speed.hasPermission()) requestLocation()
+        vm.detectDirectBackup()
+        if (savedInstanceState == null) handleOpenNotifs(intent)
 
         setContent {
             LaunchedEffect(vm.fullscreen) { applyFullscreen(vm.fullscreen) }
@@ -176,6 +193,11 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         vm.onStart()
         applyFullscreen(vm.fullscreen)
+        // naraz sa dá pýtať iba jedno povolenie – najprv poloha, úložisko pri ďalšom štarte
+        if (Build.VERSION.SDK_INT <= 29 && vm.speed.hasPermission() && vm.shouldAskStorage()) {
+            storageByUser = false
+            storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
     }
 
     override fun onStop() {
@@ -186,7 +208,14 @@ class MainActivity : ComponentActivity() {
     /** Stlačenie HOME, keď je launcher už otvorený -> zavrie zásuvku / nastavenia. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        vm.goHome()
+        if (!handleOpenNotifs(intent)) vm.goHome()
+    }
+
+    /** Ťuknutie na okienko s upozornením (aj cez Android Auto). */
+    private fun handleOpenNotifs(intent: Intent?): Boolean {
+        if (intent?.getBooleanExtra(NotifPopup.EXTRA_OPEN, false) != true) return false
+        vm.openNotifications()
+        return true
     }
 
     override fun onDestroy() {
@@ -223,19 +252,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun pickBackupDir() {
+    /** @param choose true = používateľ chce systémový výber, aj keď je zapamätaný priamy režim */
+    private fun pickBackupDir(choose: Boolean) {
+        if (vm.backupDirect && !choose) return startDirectBackup()
         try {
+            pickerOpenedAt = SystemClock.elapsedRealtime()
             backupTreePicker.launch(null)
         } catch (_: Exception) {
-            vm.toast("Rádio nemá prehliadač súborov")
+            startDirectBackup() // rádio nemá DocumentsUI
+        }
+    }
+
+    private fun startDirectBackup() {
+        if (!vm.backupDirect) vm.useDirectBackup()
+        if (Build.VERSION.SDK_INT <= 29 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            storageByUser = true
+            storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            vm.backupNow()
         }
     }
 
     private fun pickRestore() {
+        if (vm.backupDirect) return vm.openRestoreList()
         try {
+            pickerOpenedAt = SystemClock.elapsedRealtime()
             restorePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
         } catch (_: Exception) {
-            vm.toast("Rádio nemá prehliadač súborov")
+            vm.openRestoreList()
         }
     }
 

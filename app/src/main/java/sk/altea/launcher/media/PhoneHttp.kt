@@ -180,6 +180,15 @@ object PhoneHttp {
         wake.trySend(Unit)
     }
 
+    /**
+     * Jedna požiadavka na pripojený mobil (upozornenia, párovanie – [sk.altea.launcher.notif.PhoneNotifs]);
+     * null = mobil nie je pripojený alebo neodpovedal. Skladby (/now) sa netýka.
+     */
+    fun request(path: String, maxBytes: Int): Response? {
+        val ip = currentIp ?: return null
+        return fetch(ip, path, NOW_CONNECT_TIMEOUT_MS, 4000, maxBytes).response
+    }
+
     /** Príkaz do mobilu; vracia false, ak mobil cez HTTP nie je pripojený. */
     fun command(c: String): Boolean {
         val ip = currentIp ?: return false

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -159,6 +160,18 @@ private fun SideRail(vm: LauncherViewModel, now: Long, modifier: Modifier) {
         }
 
         Spacer(Modifier.weight(1f))
+        // upozornenia z mobilu – svietiaca bodka = neprečítané
+        val notifs by sk.altea.launcher.notif.PhoneNotifs.items.collectAsState()
+        Box {
+            PlainTile(TileGray, Icons.Rounded.Notifications, "Upozornenia") { vm.openNotifications() }
+            if (notifs.any { it.unread }) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(4.dp).size(14.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary).border(2.dp, Palette.Bg0, CircleShape)
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         // Auto: tankovanie, pripomienky, jazdy – bodka = blíži sa termín
         val worst = reminderWorst(vm)
         Box {

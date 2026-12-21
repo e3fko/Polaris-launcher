@@ -40,8 +40,13 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +77,7 @@ import sk.altea.launcher.AA_SLOT
 import sk.altea.launcher.LauncherViewModel
 import sk.altea.launcher.Screen
 import sk.altea.launcher.data.BackupManager
+import sk.altea.launcher.data.FoundBackup
 import sk.altea.launcher.ui.theme.Accents
 import sk.altea.launcher.ui.theme.Palette
 
@@ -81,13 +87,18 @@ fun SettingsScreen(
     onRequestLocation: () -> Unit,
     onImportMap: () -> Unit,
     onEnableBt: () -> Unit,
-    onPickBackupDir: () -> Unit,
+    onPickBackupDir: (Boolean) -> Unit,
     onRestoreBackup: () -> Unit,
 ) {
     LaunchedEffect(Unit) { vm.refreshBackupList() }
     // podstránka „Čo zobrazovať na mape“
     var layersOpen by rememberSaveable { mutableStateOf(false) }
     val leftScroll = rememberScrollState() // mimo podstránky, aby sa po návrate zachovalo posunutie
+    vm.restorePending?.let { RestoreConfirm(vm, it.label) }
+    vm.restoreList?.let {
+        RestorePage(vm, it)
+        return
+    }
     if (layersOpen) {
         MapLayersPage(vm) { layersOpen = false }
         return
@@ -210,6 +221,11 @@ fun SettingsScreen(
                         "Diagnostika hudby",
                         "Skopíruje, čo launcher vidí (keď ZLink neukazuje skladbu)",
                     ) { vm.copyMediaDiagnostics() }
+
+                    Spacer(Modifier.height(18.dp))
+                    SectionLabel("Upozornenia z mobilu")
+                    Spacer(Modifier.height(4.dp))
+                    PhoneNotifSettings(vm)
 
                     Spacer(Modifier.height(18.dp))
                     SectionLabel("Spánková obrazovka")
@@ -361,7 +377,7 @@ fun SettingsScreen(
                             .padding(10.dp),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("Polaris 2.14", fontSize = 12.sp, color = Palette.TextMuted)
+                    Text("Polaris ${vm.versionName}", fontSize = 12.sp, color = Palette.TextMuted)
                 }
             }
         }
@@ -370,7 +386,8 @@ fun SettingsScreen(
 
 /** Denná záloha na USB kľúč (5 posledných dní) + obnova. */
 @Composable
-private fun BackupSection(vm: LauncherViewModel, onPickBackupDir: () -> Unit, onRestoreBackup: () -> Unit) {
+private fun BackupSection(vm: LauncherViewModel, onPickBackupDir: (Boolean) -> Unit, onRestoreBackup: () -> Unit) {
+    val df = java.text.SimpleDateFormat("d.M.yyyy HH:mm", java.util.Locale.forLanguageTag("sk-SK"))
     SectionLabel("Záloha na USB kľúč")
     Spacer(Modifier.height(4.dp))
     SwitchRow(
@@ -378,14 +395,15 @@ private fun BackupSection(vm: LauncherViewModel, onPickBackupDir: () -> Unit, on
         "Raz denne uloží jazdy, tankovanie, pripomienky a nastavenia. Drží ${BackupManager.KEEP} posledných dní.",
         vm.backupEnabled, vm::updateBackupEnabled,
     )
-    ActionRow(
+    if (vm.backupDirect) {
+        DirectBackupRows(vm, df, onPickBackupDir)
+    } else ActionRow(
         Icons.Rounded.Usb,
         if (vm.backupTarget == null) "Vybrať USB kľúč" else "USB kľúč: ${vm.backupTarget}",
         if (vm.backupTarget == null) "Otvor USB kľúč, vytvor priečinok AlteaZaloha, otvor ho a ťukni „Použiť tento priečinok“"
         else "Ťukni pre výber iného kľúča / priečinka",
-    ) { onPickBackupDir() }
-    if (vm.backupTarget != null) {
-        val df = java.text.SimpleDateFormat("d.M.yyyy HH:mm", java.util.Locale.forLanguageTag("sk-SK"))
+    ) { onPickBackupDir(true) }
+    if (!vm.backupDirect && vm.backupTarget != null) {
         val status = when {
             vm.backupRunning -> "Zálohujem…"
             vm.backupError.isNotEmpty() -> "⚠ ${vm.backupError}"
@@ -409,8 +427,150 @@ private fun BackupSection(vm: LauncherViewModel, onPickBackupDir: () -> Unit, on
     ActionRow(
         Icons.Rounded.SettingsBackupRestore,
         "Obnoviť zo zálohy",
-        "Vyber súbor altea_….zip z priečinka ${BackupManager.DIR_NAME} – prepíše súčasné dáta",
+        if (vm.backupDirect) "Zoznam záloh z USB kľúča a z pamäte rádia" else
+            "Vyber súbor altea_….zip z priečinka ${BackupManager.DIR_NAME} – prepíše súčasné dáta",
     ) { onRestoreBackup() }
+}
+
+/** Rádio bez systémového výberu priečinka: kľúč sa hľadá sám, tu je vidno kde je záloha a čo zlyhalo. */
+@Composable
+private fun DirectBackupRows(vm: LauncherViewModel, df: java.text.SimpleDateFormat, onPickBackupDir: (Boolean) -> Unit) {
+    ActionRow(
+        Icons.Rounded.Usb,
+        "Zálohovať na USB teraz",
+        when {
+            vm.backupRunning -> "Zálohujem…"
+            vm.backupList == null -> "USB kľúč nie je pripojený"
+            else -> "USB kľúč je pripojený – nájde sa sám, nič netreba vyberať"
+        },
+    ) { onPickBackupDir(false) }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp).clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.05f)).padding(12.dp),
+    ) {
+        if (vm.backupPath.isEmpty()) {
+            Text("Ešte nezálohované", fontSize = 14.sp, color = Palette.TextSecondary)
+        } else {
+            Text(
+                "Posledná záloha ${df.format(java.util.Date(vm.backupLastMs))} – " +
+                    if (vm.backupOnUsb) "${vm.backupPlace} ✓" else "iba v pamäti rádia, NIE na USB",
+                fontSize = 15.sp, color = if (vm.backupOnUsb) Color.White else Color(0xFFFFB74D),
+            )
+            Text(vm.backupPath, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Palette.TextSecondary)
+            if (vm.backupOnUsb && vm.backupAppFolder) {
+                Text(
+                    "Android dovolil iba priečinok aplikácie. Pri odinštalovaní Polarisu ho zmaže aj z kľúča – " +
+                        "predtým si zálohu skopíruj inam.",
+                    fontSize = 13.sp, color = Color(0xFFFFB74D),
+                )
+            }
+        }
+        if (vm.backupError.isNotEmpty()) {
+            Text("⚠ ${vm.backupError}", fontSize = 14.sp, color = Color(0xFFFFB74D))
+            Text("USB sa skúša znova každých 10 minút a po zasunutí kľúča.", fontSize = 13.sp, color = Palette.TextSecondary)
+        }
+        vm.backupList?.takeIf { it.isNotEmpty() }?.let {
+            Text("Na kľúči: ${it.size}/${BackupManager.KEEP} záloh", fontSize = 13.sp, color = Palette.TextSecondary)
+        }
+        if (vm.backupReport.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text("Posledné hľadanie (povolenie na úložisko: ${if (vm.storageGranted) "áno" else "nie"}):", fontSize = 12.sp, color = Palette.TextMuted)
+            Text(vm.backupReport, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = Palette.TextMuted)
+        }
+    }
+    if (remember { vm.folderPickerAvailable() }) {
+        ActionRow(Icons.Rounded.Folder, "Vybrať priečinok ručne", "Systémový výber priečinka na USB kľúči") { onPickBackupDir(true) }
+    }
+}
+
+/** Zoznam nájdených záloh (USB aj pamäť rádia) – náhrada systémového výberu súboru. */
+@Composable
+private fun RestorePage(vm: LauncherViewModel, list: List<FoundBackup>) {
+    BackHandler { vm.closeRestoreList() }
+    Column(
+        Modifier.fillMaxSize().background(Palette.Bg0.copy(alpha = 0.98f)).blockTouches()
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { vm.closeRestoreList() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Späť") }
+            Spacer(Modifier.width(8.dp))
+            Text("Obnoviť zo zálohy", fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(14.dp))
+        GlassCard(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                if (list.isEmpty()) {
+                    Text("Nenašla sa žiadna záloha", fontSize = 20.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Hľadám súbory altea_….zip v priečinku ${BackupManager.DIR_NAME} na USB kľúči a v pamäti rádia. " +
+                            "Zasuň kľúč, chvíľu počkaj a skús to znova.",
+                        fontSize = 15.sp, color = Palette.TextSecondary,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    ActionRow(Icons.Rounded.Usb, "Hľadať znova", "") { vm.openRestoreList() }
+                }
+                list.forEach { b ->
+                    val day = b.file.name.removePrefix(BackupManager.PREFIX).removeSuffix(".zip").split('-')
+                    ActionRow(
+                        if (b.onUsb) Icons.Rounded.Usb else Icons.Rounded.PhoneAndroid,
+                        "${day[2].toInt()}.${day[1].toInt()}.${day[0]}",
+                        "${b.place} · ${(b.file.length() / 1024).coerceAtLeast(1)} kB · ${b.file.parent}",
+                    ) { vm.askRestore(b) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RestoreConfirm(vm: LauncherViewModel, label: String) {
+    AlertDialog(
+        onDismissRequest = { vm.restorePending = null },
+        containerColor = Palette.Dialog,
+        title = { Text("Obnoviť zálohu?") },
+        text = {
+            Text(
+                "$label\n\nSúčasné jazdy, tankovania, pripomienky a nastavenia sa prepíšu údajmi zo zálohy. " +
+                    "Vrátiť sa to nedá. Launcher sa potom reštartuje.",
+                fontSize = 16.sp,
+            )
+        },
+        confirmButton = { TextButton(onClick = { vm.confirmRestore() }) { Text("Prepísať a obnoviť", fontSize = 17.sp) } },
+        dismissButton = {
+            TextButton(onClick = { vm.restorePending = null }) { Text("Zrušiť", fontSize = 17.sp, color = Palette.TextSecondary) }
+        },
+    )
+}
+
+/** Upozornenia z mobilu: zapnutie, okienka, párovanie. */
+@Composable
+private fun PhoneNotifSettings(vm: LauncherViewModel) {
+    val n = sk.altea.launcher.notif.PhoneNotifs
+    val enabled by n.enabled.collectAsState()
+    val popups by n.popups.collectAsState()
+    val device by n.device.collectAsState()
+    val status by n.status.collectAsState()
+    var pairing by remember { mutableStateOf(false) }
+    SwitchRow("Upozornenia z mobilu", "Zoznam otvoríš zvončekom v bočnom paneli", enabled, n::setEnabled)
+    if (enabled) {
+        SwitchRow(
+            "Okienko pri novom upozornení",
+            if (vm.canDrawOverlays()) "Na 5 sekúnd, aj cez Android Auto"
+            else "Iba v launcheri – cez Android Auto treba povoliť „Zobrazovať cez iné aplikácie“ (vpravo)",
+            popups, n::setPopups,
+        )
+        ActionRow(
+            Icons.Rounded.Link,
+            if (device == null) "Spárovať s mobilom" else "Spárované: $device",
+            if (device == null) "Potrebné raz – aby správy nemohol čítať nikto iný na tej istej Wi-Fi"
+            else status.ifEmpty { "Čakám na spojenie s mobilom" } + " · ťukni pre nové párovanie",
+        ) { pairing = true }
+        if (device != null) {
+            ActionRow(Icons.Rounded.LinkOff, "Zrušiť párovanie", "Upozornenia prestanú chodiť, zoznam ostane") { n.unpair() }
+        }
+    }
+    if (pairing) PairDialog { pairing = false }
 }
 
 /** Podstránka nastavení: zaškrtávacie políčka, čo sa má na hlavnej mape zobrazovať. */

@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import sk.altea.launcher.media.PhoneLink
+import sk.altea.launcher.notif.PhoneNotifs
 
 /**
  * Štart procesu launchera. PhoneLink (skladba z mobilu) sa spúšťa tu, nie až v aktivite – Android proces
@@ -16,6 +17,7 @@ class PolarisApp : Application() {
         super.onCreate()
         CrashLog.install(this)
         PhoneLink.init(this)
+        PhoneNotifs.init(this)
     }
 }
 

@@ -7,6 +7,7 @@ import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -40,6 +41,44 @@ class BackupPrefs(context: Context) {
         get() = sp.getLong("lastMs", 0L)
         set(v) = sp.edit().putLong("lastMs", v).apply()
 
+    /** Rádio nemá systémový výber priečinka → USB kľúč sa hľadá priamo ([DirectBackup]); raz zistené, zapamätané. */
+    var direct: Boolean
+        get() = sp.getBoolean("direct", false)
+        set(v) = sp.edit().putBoolean("direct", v).apply()
+
+    /** Priamy režim: povolenie na úložisko sme si už raz pýtali sami. */
+    var askedStorage: Boolean
+        get() = sp.getBoolean("askedStorage", false)
+        set(v) = sp.edit().putBoolean("askedStorage", v).apply()
+
+    /** Priamy režim: deň poslednej náhradnej zálohy v pamäti rádia (USB sa skúša ďalej). */
+    var lastInternalDay: String
+        get() = sp.getString("lastInternalDay", "") ?: ""
+        set(v) = sp.edit().putString("lastInternalDay", v).apply()
+
+    /** Priamy režim: kam sa naposledy zálohovalo ("" = ešte nikam). */
+    var lastPath: String
+        get() = sp.getString("lastPath", "") ?: ""
+        set(v) = sp.edit().putString("lastPath", v).apply()
+
+    var lastPlace: String
+        get() = sp.getString("lastPlace", "") ?: ""
+        set(v) = sp.edit().putString("lastPlace", v).apply()
+
+    var lastOnUsb: Boolean
+        get() = sp.getBoolean("lastOnUsb", false)
+        set(v) = sp.edit().putBoolean("lastOnUsb", v).apply()
+
+    /** Záloha je v priečinku aplikácie – Android ho pri odinštalovaní launchera zmaže aj z kľúča. */
+    var lastAppFolder: Boolean
+        get() = sp.getBoolean("lastAppFolder", false)
+        set(v) = sp.edit().putBoolean("lastAppFolder", v).apply()
+
+    /** Priamy režim: výsledok posledného hľadania úložísk (diagnostika v aute). */
+    var report: String
+        get() = sp.getString("report", "") ?: ""
+        set(v) = sp.edit().putString("report", v).apply()
+
     /** Text poslednej chyby ("" = bez chyby). */
     var lastError: String
         get() = sp.getString("lastError", "") ?: ""
@@ -61,7 +100,7 @@ class BackupManager(private val ctx: Context) {
     /** Mená SharedPreferences, ktoré sa zálohujú (altea_backup zámerne nie). */
     private val prefFiles = listOf("altea_launcher", "altea_trip")
 
-    fun today(now: Long = System.currentTimeMillis()): String = DAY.format(Date(now))
+    fun today(now: Long = System.currentTimeMillis()): String = dayOf(now)
 
     /** Uloží vybraný priečinok (trvalé povolenie, prežije reštart rádia). */
     fun setTree(uri: Uri): String {
@@ -79,6 +118,7 @@ class BackupManager(private val ctx: Context) {
             }
         }
         val name = DocumentFile.fromTreeUri(ctx, uri)?.name ?: uri.lastPathSegment ?: "USB"
+        prefs.direct = false // výber priečinka v tomto rádiu funguje
         prefs.treeUri = uri.toString()
         prefs.treeName = name
         prefs.lastDay = "" // nový kľúč -> zálohuj hneď
@@ -108,13 +148,14 @@ class BackupManager(private val ctx: Context) {
 
     /** Treba dnes zálohovať? */
     fun isDue(now: Long = System.currentTimeMillis()): Boolean =
-        prefs.enabled && prefs.treeUri != null && prefs.lastDay != today(now)
+        prefs.enabled && (prefs.treeUri != null || prefs.direct) && prefs.lastDay != today(now)
 
     /**
      * Vytvorí dnešnú zálohu (existujúcu dnešnú prepíše) a zmaže staré nad [KEEP].
      * @return null pri úspechu, inak text chyby
      */
     fun backupNow(csv: String, now: Long = System.currentTimeMillis()): String? {
+        if (prefs.direct) return direct(csv).backup(now)
         if (prefs.treeUri == null) return "Nie je vybraný USB kľúč"
         val result = runCatching {
             val root = root() ?: return@runCatching "USB kľúč nie je pripojený"
@@ -145,19 +186,29 @@ class BackupManager(private val ctx: Context) {
         return result
     }
 
+    /** Zálohovanie priamo cez súbory (rádio bez prehliadača dokumentov). */
+    fun direct(csv: String = ""): DirectBackup = DirectBackup(ctx, prefs) { os, now -> writeZip(os, csv, now) }
+
+    fun hasStoragePermission(): Boolean = direct().hasPermission()
+
+    /** Oplatí sa práve teraz spustiť automatickú zálohu? */
+    fun canRunNow(): Boolean = if (prefs.direct) direct().worthTrying() else isAvailable()
+
     /** Ponechá [KEEP] najnovších záloh (podľa dátumu v názve), staršie a zabudnuté .tmp zmaže. */
     private fun prune(dir: DocumentFile) {
         val files = dir.listFiles()
-        files.filter { it.name?.let { n -> n.startsWith(PREFIX) && n.endsWith(".zip.tmp") } == true }
-            .forEach { runCatching { it.delete() } }
-        files.filter { it.name?.let { n -> NAME_RE.matches(n) } == true }
-            .sortedByDescending { it.name }
-            .drop(KEEP)
-            .forEach { runCatching { it.delete() } }
+        val drop = namesToPrune(files.mapNotNull { it.name }).toSet()
+        files.filter { it.name in drop }.forEach { runCatching { it.delete() } }
     }
 
-    /** Zoznam záloh na kľúči (najnovšia prvá) – pre zobrazenie v nastaveniach. */
-    fun list(): List<String> = runCatching {
+    /** Zálohy na pripojenom kľúči (najnovšia prvá) – pre zobrazenie v nastaveniach; null = kľúč nie je pripojený. */
+    fun list(): List<String>? = when {
+        prefs.direct -> direct().list()
+        isAvailable() -> listTree()
+        else -> null
+    }
+
+    private fun listTree(): List<String> = runCatching {
         root()?.let { backupDir(it, create = false) }?.listFiles()
             ?.mapNotNull { it.name }?.filter { NAME_RE.matches(it) }?.sortedDescending()
     }.getOrNull() ?: emptyList()
@@ -206,11 +257,15 @@ class BackupManager(private val ctx: Context) {
      * Obnoví dáta zo ZIP zálohy. Po úspechu treba aplikáciu reštartovať (repozitáre majú dáta v pamäti).
      * @return null pri úspechu, inak text chyby
      */
-    fun restore(uri: Uri): String? = runCatching {
+    fun restore(uri: Uri): String? = restoreFrom { ctx.contentResolver.openInputStream(uri) }
+
+    fun restore(file: File): String? = restoreFrom { file.inputStream() }
+
+    private fun restoreFrom(open: () -> InputStream?): String? = runCatching {
         var car: ByteArray? = null
         var prefsJson: String? = null
         var isOurs = false
-        val input = ctx.contentResolver.openInputStream(uri) ?: return@runCatching "Súbor sa nedá otvoriť"
+        val input = open() ?: return@runCatching "Súbor sa nedá otvoriť"
         ZipInputStream(input.buffered()).use { zip ->
             while (true) {
                 val e = zip.nextEntry ?: break
@@ -262,6 +317,15 @@ class BackupManager(private val ctx: Context) {
         const val PREFIX = "altea_"
         const val KEEP = 5
         private val NAME_RE = Regex("""altea_\d{4}-\d{2}-\d{2}\.zip""")
+
+        fun dayOf(now: Long): String = DAY.format(Date(now))
+        fun isBackupName(name: String): Boolean = NAME_RE.matches(name)
+
+        /** Mená na zmazanie: zabudnuté .tmp a zálohy nad [KEEP] najnovších. Cudzích súborov sa nedotkne. */
+        fun namesToPrune(names: List<String>): List<String> =
+            names.filter { it.startsWith(PREFIX) && it.endsWith(".zip.tmp") } +
+                names.filter(::isBackupName).sortedDescending().drop(KEEP)
+
         private val DAY get() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     }
 }
