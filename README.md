@@ -7,11 +7,13 @@ Optimalizovaný na šírku – 1024×600 aj 1280×720.
 
 | Časť | Funkcia |
 |---|---|
-| Bočný panel | hodiny, Navigácia, Hudba, Telefón, obľúbená aplikácia, Aplikácie, Nastavenia – **podrž ikonu = zmena aplikácie** |
+| Bočný panel | hodiny (ťuk = spánok, **podržanie = Nastavenia**), zvonček s upozorneniami, Auto |
 | Offline mapa | Mapsforge mapa s polohou z GPS, tmavý režim, zoom – **bez internetu a bez SIM**; ťuknutie otvorí navigáciu |
 | Pokyny navigácie | „↱ 300 m Hlavná“ prečítané z upozornení Google Máp / Mapy.com / Waze / OsmAnd |
 | Hudba | čo práve hrá (Spotify, YouTube Music, rádio, BT audio…), obal albumu, priebeh, ◀◀ ▶/❚❚ ▶▶ |
 | Hudba z mobilu | cez ZLink / Android Auto názov skladby nechodí – pošle ho aplikácia **[Polaris Addon](https://github.com/e3fko/android_auto_addon)** v mobile cez Wi-Fi (názov, interpret, obal, minúta, ovládanie) |
+| Upozornenia z mobilu | zvonček v bočnom paneli, zoznam všetkých upozornení, krátke okienko aj cez Android Auto – cez Polaris Addon 3.0, šifrovane a iba po spárovaní |
+| Záloha | raz denne na USB kľúč (5 posledných dní), aj v rádiu bez správcu súborov; obnova zo zoznamu v aplikácii |
 | Auto → Tankovanie | kniha tankovania, reálna spotreba l/100 km (plná–plná), cena za km, náklady za mesiac |
 | Auto → Pripomienky | STK, EK, PZP, diaľničná známka (dátum), olej, rozvody (km) – upozornenie na domovskej obrazovke |
 | Auto → História jázd | každá jazda sa uloží, export knihy jázd do CSV (Excel) |
@@ -33,9 +35,11 @@ Tlačidlo **Späť** launcher nikdy nezavrie, tlačidlo **Domov** zavrie zásuvk
 5. APK nájdeš v `app/build/outputs/apk/debug/app-debug.apk`.
 
 ### Možnosť B – GitHub (bez inštalácie čohokoľvek)
-1. Nahraj priečinok do nového GitHub repozitára.
-2. Záložka **Actions** → workflow *Build APK* sa spustí sám.
-3. Po dobehnutí stiahni artefakt **Polaris-apk**.
+Hotové APK: **Releases** → najnovšia verzia → `Polaris-….apk`. (Zostavenie z každého commitu: **Actions** → *Build APK*.)
+
+APK sú od verzie 3.0 podpísané stálym kľúčom, ďalšie verzie sa teda inštalujú ako aktualizácia bez straty dát.
+**Ak inštalácia hlási, že balík je v konflikte alebo „Aplikácia nebola nainštalovaná“, launcher neodinštaluj** –
+odinštalovanie zmaže jazdy a tankovania.
 
 ## 2. Inštalácia do rádia
 1. Skopíruj APK na USB kľúč → v rádiu otvor cez správcu súborov → Inštalovať
@@ -57,6 +61,19 @@ Na Android 7–8:
 ```
 adb shell settings put secure enabled_notification_listeners sk.altea.launcher/sk.altea.launcher.media.MediaListenerService
 ```
+
+## Záloha na USB kľúč
+Nastavenia → **Záloha na USB kľúč**. Ak rádio nemá systémový výber priečinka, Polaris kľúč nájde sám: skúsi
+`AlteaZaloha` v koreni kľúča, potom priečinok aplikácie na kľúči. Ak sa na kľúč zapisovať nedá, záloha ide do pamäte
+rádia a Nastavenia jasne ukážu, že **nie je na USB**. Vidno tam aj presnú cestu a poslednú chybu.
+Obnova: **Obnoviť zo zálohy** → výber zo zoznamu → potvrdenie.
+
+## Upozornenia z mobilu
+1. V mobile Polaris Addon 3.0 → *3. Upozornenia* → **Spárovať rádio** (mobil musí byť pripojený k rádiu).
+2. V rádiu zvonček → **Spárovať s mobilom** → opíš 6-miestny kód. Stačí raz.
+3. Okienko cez Android Auto: Nastavenia → **Zobrazovať cez iné aplikácie** → povoliť.
+
+Mazanie v rádiu upozornenia v mobile nechá; vymazané sa nevrátia. Vypnúť sa dajú v Nastaveniach (zvlášť aj okienka).
 
 ## Offline mapa (bez SIM karty)
 1. Na PC / mobile stiahni mapu: **https://download.mapsforge.org/maps/v5/europe/slovakia.map**
@@ -80,6 +97,8 @@ app/src/main/java/sk/altea/launcher/
 ├── media/MediaListenerService.kt
 ├── media/PhoneHttp.kt       – Polaris Addon: rádio sa pýta mobilu cez HTTP :47802 (hlavná cesta)
 ├── media/PhoneLink.kt       – Polaris Addon záloha (TCP 47800, UDP 47801/47802)
+├── notif/                   – upozornenia z mobilu (zoznam, synchronizácia, okienko, párovanie)
+├── data/Backup.kt, DirectBackup.kt, UsbStorage.kt – záloha na USB kľúč
 ├── location/SpeedRepository.kt – GPS rýchlosť a smer
 └── ui/                      – Compose obrazovky (domov, aplikácie, nastavenia, téma)
 ```

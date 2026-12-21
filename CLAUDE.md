@@ -15,17 +15,26 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
 
 ## Build
 - `./gradlew :app:assembleDebug` (ak chýba wrapper: `gradle wrapper --gradle-version 8.9`)
-- CI: `.github/workflows/build.yml` → `:app:assembleRelease`, APK ako artefakt (release je podpísaný debug kľúčom)
+- CI: `.github/workflows/build.yml` → `:app:assembleRelease`, testy + APK ako artefakt `Polaris-<verzia>.apk`
+- **Podpis (od 3.0):** stály kľúč, SHA-256 certifikátu `823f4fd9…f19e1484` = `~/.android/debug.keystore` na PC `matej`.
+  CI ho berie zo Secrets (`POLARIS_KEYSTORE_BASE64`, `POLARIS_KEYSTORE_PASSWORD`, `POLARIS_KEY_ALIAS`,
+  `POLARIS_KEY_PASSWORD`; rovnaké v oboch repozitároch), `build.gradle.kts` číta premenné prostredia a workflow odtlačok
+  kontroluje. Keystore ani heslá **nikdy** do repozitára. Do v2.19 / addonu 1.4 mal každý beh CI náhodný kľúč – APK
+  stiahnuté vtedy z Actions sa aktualizovať nedá (treba odinštalovať = strata dát, najprv sa spýtať majiteľa!).
+- Unit testy: `./gradlew :app:testDebugUnitTest` (`MountParserTest`, `NotifStoreTest`, `PairCryptoTest`)
 
 ## Štruktúra (`app/src/main/java/sk/altea/launcher/`)
 - `MainActivity.kt` – HOME aktivita, povolenia, výber .map súboru (SAF), CSV export, USB/BT prijímače (Android Auto)
-- `LauncherViewModel.kt` – celý stav launchera (obrazovky `Screen`: HOME, APPS, SETTINGS, TRIP, SLEEP, CAR)
+- `LauncherViewModel.kt` – celý stav launchera (obrazovky `Screen`: HOME, APPS, SETTINGS, TRIP, SLEEP, CAR, NOTIFS)
 - `CrashLog.kt` – zachytí pád do `files/crash.txt`, pri ďalšom štarte sa zobrazí dialóg s kopírovaním
 - `data/` – `Prefs` (SharedPreferences), `AppRepository` (zoznam aplikácií, predvolené pre panel),
   `CarData.kt` (tankovanie, pripomienky, história jázd v `files/cardata.json`, `SunCalc` východ/západ slnka)
 - `location/SpeedRepository.kt` – GPS (LocationManager), palubný počítač, 0–100, satelity, archív jázd
 - `media/` – `MediaRepository` (MediaSession – čo hrá), `MediaListenerService` (NotificationListener,
   zároveň číta pokyny navigácie z notifikácií Google Máp / Mapy.com / Waze → `NavInfo`)
+- `notif/` – upozornenia z mobilu (v3.0): `NotifStore` (zoznam, zmazané, rad okienok – bez Androidu), `PhoneNotifs`
+  (synchronizácia, párovanie, ukladanie), `NotifPopup` (okienko), `PairCrypto` (rovnaký súbor je v addone)
+- `data/Backup.kt` (SAF) + `DirectBackup.kt` + `UsbStorage.kt` (`MountParser`) – záloha
 - `ui/` – `HomeScreen` (bočný panel + mapa + hudba + palubný počítač), `OfflineMap` (Mapsforge v AndroidView),
   `SleepScreen` (hodiny + obrysová mapa, téma `assets/outline_theme.xml`), `TripScreen`, `CarScreen`,
   `SettingsScreen`, `AppDrawer` (+ `AppPickerDialog`), `LauncherRoot`, `theme/Theme.kt`
@@ -83,7 +92,7 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   hudby“ skopíruje, čo launcher vidí (relácie, metadáta, upozornenia). Log tag `PolarisMedia`.
   Test v emulátore: Prefs `aaApp` = `com.android.shell` a `cmd notification post -S media -t 'Názov' -I file:///data/local/tmp/art.png tag 'Interpret'`.
 - **Polaris Addon – skladba z mobilu (v2.15):** ZLink názov skladby nedáva ani cez upozornenia, preto
-  samostatná aplikácia do mobilu **Polaris Addon** (priečinok `C:\Users\mato\Documents\android_auto_addon`,
+  samostatná aplikácia do mobilu **Polaris Addon** (priečinok vedľa launchera, `android_auto_addon`,
   GitHub `e3fko/android_auto_addon`, balík `sk.polaris.addon`, vlastný CLAUDE.md) číta reláciu Spotify a posiela ju
   cez Wi-Fi. V launcheri `media/PhoneLink.kt` (singleton, štart vo VM `init`, beží stále, aj na pozadí):
   TCP server 47800 (riadky JSON: `hello`/`state`/`art`/`ping` z mobilu, `cmd` toggle/play/pause/next/prev a `pong`
@@ -143,11 +152,30 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   (Spotify medzi skladbami / obnova relácie) kartu nemaže hneď, ale až po `PhoneHttp.EMPTY_GRACE_MS` (15 s) v kuse
   (`emptySince`, log „názov skladby späť po …“ / „mobil nehrá nič“). Dlhé výpadky (Doze v mobile) rieši addon 1.4
   službou na popredí. Overené v emulátore (6 s → karta ostala, 22 s → zmizla po 15,9 s); v aute neoverené.
+- **v3.0 – záloha bez DocumentsUI (2026-12-21):** rádio nemá systémový výber priečinka → `OpenDocumentTree` hádže
+  výnimku. `BackupPrefs.direct` = priamy režim: zapne sa sám (výber neexistuje pri štarte, výnimka, alebo sa „výber“ zavrie
+  do 700 ms) a zapamätá sa; úspešný SAF výber ho vypne. `UsbStorage.drives()` = `getExternalFilesDirs()` +
+  `/proc/self/mounts`; na každom kľúči `<koreň>/AlteaZaloha`, potom `Android/data/<balík>/files/AlteaZaloha`, vždy so
+  skúšobným zápisom. Android 10 bežnej aplikácii do koreňa kľúča zvyčajne zapisovať nedovolí (ani s povolením) – vtedy
+  platí priečinok aplikácie, ktorý Android **pri odinštalovaní zmaže aj z kľúča** (Nastavenia na to upozornia).
+  Bez kľúča ide záloha do pamäte rádia, `lastDay` sa vtedy nenastaví → USB sa skúša ďalej (10 min, zasunutie kľúča).
+  ZIP sa pred premenovaním prečíta späť. Obnova = zoznam v aplikácii (`RestorePage`) + potvrdenie, aj pri SAF.
+  Diagnostika v Nastaveniach: cesta, posledná chyba, výsledok každého pokusu.
+- **v3.0 – upozornenia z mobilu (2026-12-21, s Addon 3.0):** `PhoneNotifs` (singleton, štart v `PolarisApp`) sa každé 2 s
+  pýta `/notif` cez `PhoneHttp.request` (IP drží PhoneHttp; pri vypnutej „Skladbe z mobilu“ nejde ani toto). Protokol je
+  v hlavičke `PhoneNotifs.kt` a v `Protocol.kt` addonu – meniť naraz. Párovanie: 6-miestny kód z mobilu, ECDH + HMAC,
+  odpovede AES-GCM. Kľúč a zoznam sú v `noBackupFilesDir` (`phone_pair.json`, `phone_notifs.json`) – nejdú do zálohy.
+  `id` = to isté upozornenie, `rev` = verzia obsahu; zmazané sa pamätajú (`id → rev`, max 1000), vráti sa iba nový obsah.
+  Okienko iba pre `alert` upozornenia mladšie ako 30 s, ktoré prišli po prvej synchronizácii s daným behom addonu;
+  viac naraz = súhrn. S „Zobrazovať cez iné aplikácie“ je to systémové okno, inak iba v launcheri.
+  **Obsah upozornení nikdy nelogovať** (ani `e.message` – JSONException cituje dáta). Log tag `PolarisNotif` = iba počty.
 - **Strata GPS:** `SpeedRepository` po 5,5 s bez polohy nastaví `fixLost` + rýchlosť 0 (každá obrazovka sa prekreslí).
 - Emulátor: GNSS HAL opakuje posledný `geo fix` každú sekundu – stratu signálu simuluj
   `adb shell cmd location set-location-enabled false`. Rýchlosť: `geo fix lon lat alt sats uzly`.
 
 ## Overené / otvorené
+- v3.0 + Addon 3.0 (2026-12-21): overené v emulátore Android 10 – aktualizácia z 2.19 (na Android 11), záloha/obnova bez DocumentsUI
+  aj cez SAF, bez kľúča, stará záloha, párovanie, okienko, bodka, mazanie, výpadok, reštart. **V aute neoverené** (skutočný USB, ZLink, Doze).
 - Funguje: základný launcher, mapa, palubný počítač, spánok, tankovanie, pripomienky, história jázd (na tablete).
 - v2.17 + Addon 1.2: overené v emulátore (štart cez BOOT bez aktivity, prepínač zap/vyp, ručná IP + validácia,
   dialóg). Strážca nebol testovaný vyvolaním chyby. V aute neoverené.
@@ -167,6 +195,9 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
 - Emulátor: AVD `Altea_Tablet_1280x720` (API 30 google_apis, na šírku). Obraz API 37 na tomto PC padá (system_server).
 - Mapu do aplikácie bez importu: `adb push slovakia.map /data/local/tmp/` +
   `adb shell run-as sk.altea.launcher sh -c 'mkdir -p files/maps && cp /data/local/tmp/slovakia.map files/maps/current.map'`.
+- AVD `Altea_Radio_Android10` (API 29, 1024×600) je najbližšie k rádiu. Rádio bez DocumentsUI: `adb shell pm disable-user --user 0 com.android.documentsui`
+  (na iných obrazoch `com.google.android.documentsui`), kľúč von/dnu: `sm unmount` / `sm mount public:7,1`.
+  `cmd notification post` pod `adb root` na API 29 nič nevytvorí – najprv `adb unroot`.
 - Emulátor: tablet na šírku 1280×800 alebo vlastný 1024×600, API 30+.
 - Poloha / jazda: `adb emu geo fix <lon> <lat>` alebo GPX trasa v Extended controls emulátora.
 - Screenshot: `adb exec-out screencap -p > screen.png`, pády: `adb logcat -b crash`.
