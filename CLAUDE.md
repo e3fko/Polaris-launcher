@@ -21,19 +21,23 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   `POLARIS_KEY_PASSWORD`; rovnaké v oboch repozitároch), `build.gradle.kts` číta premenné prostredia a workflow odtlačok
   kontroluje. Keystore ani heslá **nikdy** do repozitára. Do v2.19 / addonu 1.4 mal každý beh CI náhodný kľúč – APK
   stiahnuté vtedy z Actions sa aktualizovať nedá (treba odinštalovať = strata dát, najprv sa spýtať majiteľa!).
-- Unit testy: `./gradlew :app:testDebugUnitTest` (`MountParserTest`, `NotifStoreTest`, `PairCryptoTest`)
+- Unit testy: `./gradlew :app:testDebugUnitTest` (`MountParserTest`, `NotifStoreTest`, `PairCryptoTest`, `AutoZoomTest`,
+  `SoundGateTest`)
 
 ## Štruktúra (`app/src/main/java/sk/altea/launcher/`)
 - `MainActivity.kt` – HOME aktivita, povolenia, výber .map súboru (SAF), CSV export, USB/BT prijímače (Android Auto)
 - `LauncherViewModel.kt` – celý stav launchera (obrazovky `Screen`: HOME, APPS, SETTINGS, TRIP, SLEEP, CAR, NOTIFS)
+- `SystemBars.kt` – držanie skrytých systémových líšt (celá obrazovka) + `KeepBarsHidden()` pre dialógy
 - `CrashLog.kt` – zachytí pád do `files/crash.txt`, pri ďalšom štarte sa zobrazí dialóg s kopírovaním
 - `data/` – `Prefs` (SharedPreferences), `AppRepository` (zoznam aplikácií, predvolené pre panel),
   `CarData.kt` (tankovanie, pripomienky, história jázd v `files/cardata.json`, `SunCalc` východ/západ slnka)
-- `location/SpeedRepository.kt` – GPS (LocationManager), palubný počítač, 0–100, satelity, archív jázd
+- `location/SpeedRepository.kt` – GPS (LocationManager), palubný počítač, 0–100, satelity, archív jázd;
+  `AutoZoom.kt` – priblíženie mapy podľa rýchlosti (bez Androidu)
 - `media/` – `MediaRepository` (MediaSession – čo hrá), `MediaListenerService` (NotificationListener,
   zároveň číta pokyny navigácie z notifikácií Google Máp / Mapy.com / Waze → `NavInfo`)
 - `notif/` – upozornenia z mobilu (v3.0): `NotifStore` (zoznam, zmazané, rad okienok – bez Androidu), `PhoneNotifs`
-  (synchronizácia, párovanie, ukladanie), `NotifPopup` (okienko), `PairCrypto` (rovnaký súbor je v addone)
+  (synchronizácia, párovanie, ukladanie), `NotifPopup` (okienko), `PairCrypto` (rovnaký súbor je v addone),
+  `SoundGate` (kedy zaznieť, bez Androidu), `NotifSound` (prehratie)
 - `data/Backup.kt` (SAF) + `DirectBackup.kt` + `UsbStorage.kt` (`MountParser`) – záloha
 - `ui/` – `HomeScreen` (bočný panel + mapa + hudba + palubný počítač), `OfflineMap` (Mapsforge v AndroidView),
   `SleepScreen` (hodiny + obrysová mapa, téma `assets/outline_theme.xml`), `TripScreen`, `CarScreen`,
@@ -169,11 +173,30 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   Okienko iba pre `alert` upozornenia mladšie ako 30 s, ktoré prišli po prvej synchronizácii s daným behom addonu;
   viac naraz = súhrn. S „Zobrazovať cez iné aplikácie“ je to systémové okno, inak iba v launcheri.
   **Obsah upozornení nikdy nelogovať** (ani `e.message` – JSONException cituje dáta). Log tag `PolarisNotif` = iba počty.
+- **v3.1 – lišta hore ostávala vysunutá (2026-12-21):** reprodukované na 3.0 v emulátore Android 10: keď fokus dostane okno bez
+  príznakov celej obrazovky (každý dialóg), systém príznaky FULLSCREEN + HIDE_NAVIGATION z okna launchera natrvalo **zmaže**
+  (`mLastSystemUiFlags` 0x970e → 0x9708) a obnovoval ich iba `onStart`. `SystemBars`: obnova v onResume, pri fokuse, 2,5 s po
+  ohlásenej lište a tichá kontrola každých 5 s na popredí (strieda neškodný IMMERSIVE – rovnaké príznaky by sa do systému neposlali).
+  Pravidlá: **každý nový dialóg musí mať v obsahu `KeepBarsHidden()`**; dialógom nedávať `LAYOUT_*` ani `FLAG_FULLSCREEN` (prestali by
+  sa posúvať nad klávesnicu); bez `LAYOUT_STABLE` (s ním systém hlási výšku aj skrytej lišty); s klávesnicou nič neskrývať.
+  „Miesto pre stavový riadok“ = pevná výška (`SystemBars.reservedTop`, Prefs `statusBarDp`, 0 = podľa systému), platí aj pre okienko
+  a dialógy. Dočasne potiahnutú lištu Android 10 nehlási (diagnostika ukáže „skrytá“). Log tag `PolarisBars`.
+- **v3.1 – priblíženie podľa rýchlosti:** `AutoZoom` (vyhladenie, ±2 km/h okolo hraníc 30,5/60,5/100,5, výdrž 2,5 s, po jednom stupni
+  á 1,5 s, pauza 15 s po ručnom zásahu). VM: `mapZoom` = uložené ručné, `shownZoom` = čo mapa ukazuje. `ZoomTracker` v `OfflineMap`
+  odlišuje gesto od vlastnej zmeny – animácia Mapsforge volá pozorovateľa z iného vlákna, porovnáva sa až na hlavnom.
+  Bez signálu alebo bez rýchlosti v polohe (`GpsState.speedKnown`) sa zoom nemení. Prefs `autoZoom`, `autoZoom_0..3`. Log `PolarisZoom`.
+- **v3.1 – zvuk upozornenia:** `NotifSound.onNew` volá `PhoneNotifs` pre tie isté upozornenia ako okienko (nezávisle od neho).
+  Nová správa v existujúcom rozhovore zvuk má, tichá zmena (`alert=false` z addonu) nie. Predvolene kanál médií, fokus MAY_DUCK;
+  ak hudba počas zvuku prestala hrať, `duck` sa vypne sám. Zvuky v `res/raw` generuje `tools/GenSounds.java`. Log `PolarisSound`.
+  Hlasitosť rádia sa nikdy nemení. Prefs `notifSound*` (idú do zálohy).
 - **Strata GPS:** `SpeedRepository` po 5,5 s bez polohy nastaví `fixLost` + rýchlosť 0 (každá obrazovka sa prekreslí).
 - Emulátor: GNSS HAL opakuje posledný `geo fix` každú sekundu – stratu signálu simuluj
-  `adb shell cmd location set-location-enabled false`. Rýchlosť: `geo fix lon lat alt sats uzly`.
+  `adb shell cmd location set-location-enabled false` (API 30+). Rýchlosť: `geo fix lon lat alt sats m/s`.
 
 ## Overené / otvorené
+- v3.1 (2026-12-21, Addon netreba meniť): overené v emulátore Android 10 – lišta (potiahnutie, dialóg, klávesnica, roleta, okienko, iná
+  aplikácia), jazda 0→45→80→130→0, ručná pauza, strata GPS, zvuk (popredie, pozadie, hudba, hovor, oba kanály), reštart, záloha/obnova.
+  **V aute neoverené** (lišta firmvéru, počuteľnosť kanála, stíšenie cez ZLink).
 - v3.0 + Addon 3.0 (2026-12-21): overené v emulátore Android 10 – aktualizácia z 2.19 (na Android 11), záloha/obnova bez DocumentsUI
   aj cez SAF, bez kľúča, stará záloha, párovanie, okienko, bodka, mazanie, výpadok, reštart. **V aute neoverené** (skutočný USB, ZLink, Doze).
 - Funguje: základný launcher, mapa, palubný počítač, spánok, tankovanie, pripomienky, história jázd (na tablete).
@@ -198,6 +221,9 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
 - AVD `Altea_Radio_Android10` (API 29, 1024×600) je najbližšie k rádiu. Rádio bez DocumentsUI: `adb shell pm disable-user --user 0 com.android.documentsui`
   (na iných obrazoch `com.google.android.documentsui`), kľúč von/dnu: `sm unmount` / `sm mount public:7,1`.
   `cmd notification post` pod `adb root` na API 29 nič nevytvorí – najprv `adb unroot`.
+- Dva v jednom emulátore (addon + launcher) vyžadujú **debug** zostavu launchera; jedna appka smie mať iba 25 upozornení – ďalšie posielaj
+  s už použitou značkou a novým textom. Launcher je HOME, po `force-stop` hneď naštartuje (prefs meniť `sed` + `kill -9` naraz).
+- `adb emu geo fix lon lat alt sats rýchlosť` – rýchlosť je v **m/s**. Strata GPS na API 29: `settings put secure location_mode 0` / `3`.
 - Emulátor: tablet na šírku 1280×800 alebo vlastný 1024×600, API 30+.
 - Poloha / jazda: `adb emu geo fix <lon> <lat>` alebo GPX trasa v Extended controls emulátora.
 - Screenshot: `adb exec-out screencap -p > screen.png`, pády: `adb logcat -b crash`.

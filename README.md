@@ -12,7 +12,8 @@ Optimalizovaný na šírku – 1024×600 aj 1280×720.
 | Pokyny navigácie | „↱ 300 m Hlavná“ prečítané z upozornení Google Máp / Mapy.com / Waze / OsmAnd |
 | Hudba | čo práve hrá (Spotify, YouTube Music, rádio, BT audio…), obal albumu, priebeh, ◀◀ ▶/❚❚ ▶▶ |
 | Hudba z mobilu | cez ZLink / Android Auto názov skladby nechodí – pošle ho aplikácia **[Polaris Addon](https://github.com/e3fko/android_auto_addon)** v mobile cez Wi-Fi (názov, interpret, obal, minúta, ovládanie) |
-| Upozornenia z mobilu | zvonček v bočnom paneli, zoznam všetkých upozornení, krátke okienko aj cez Android Auto – cez Polaris Addon 3.0, šifrovane a iba po spárovaní |
+| Priblíženie podľa rýchlosti | mapa sa sama priblíži v meste a oddiali na diaľnici, stupeň pre každé pásmo sa dá nastaviť |
+| Upozornenia z mobilu | zvonček v bočnom paneli, zoznam všetkých upozornení, krátke okienko aj cez Android Auto – so zvukom z rádia – cez Polaris Addon 3.0, šifrovane a iba po spárovaní |
 | Záloha | raz denne na USB kľúč (5 posledných dní), aj v rádiu bez správcu súborov; obnova zo zoznamu v aplikácii |
 | Auto → Tankovanie | kniha tankovania, reálna spotreba l/100 km (plná–plná), cena za km, náklady za mesiac |
 | Auto → Pripomienky | STK, EK, PZP, diaľničná známka (dátum), olej, rozvody (km) – upozornenie na domovskej obrazovke |
@@ -75,6 +76,18 @@ Obnova: **Obnoviť zo zálohy** → výber zo zoznamu → potvrdenie.
 
 Mazanie v rádiu upozornenia v mobile nechá; vymazané sa nevrátia. Vypnúť sa dajú v Nastaveniach (zvlášť aj okienka).
 
+**Zvuk:** Nastavenia → *Zvuk upozornenia* – hlasitosť, 3 zvuky, **Vyskúšať zvuk**. Ak ho nepočuť, prepni *Zvukový kanál*. Ak rádio
+hudbu namiesto stíšenia zastaví, vypni *Stíšiť hudbu počas zvuku*. Hlasitosť rádia sa nikdy nemení.
+
+## Lišta rádia hore
+Nastavenia → **Celá obrazovka** systémovú lištu skryje; po potiahnutí od okraja sa po chvíli schová sama. Ak ostáva hore, pozri
+*Diagnostika lišty*: „skrytá“, hoci ju vidíš = kreslí ju samo rádio a Android ju skryť nevie. Vtedy zapni **Miesto pre stavový riadok**
+(prípadne väčšiu výšku) a celý Polaris sa posunie pod ňu.
+
+## Priblíženie mapy podľa rýchlosti
+Nastavenia → **Automatické priblíženie podľa rýchlosti**, pre každé pásmo tlačidlá *ďalej* / *bližšie*. Po ručnom priblížení alebo
+posunutí mapy automatika 15 sekúnd počká.
+
 ## Offline mapa (bez SIM karty)
 1. Na PC / mobile stiahni mapu: **https://download.mapsforge.org/maps/v5/europe/slovakia.map**
    (Česko: `.../europe/czech-republic.map`). Ak odkaz nefunguje, choď na download.mapsforge.org → maps → v5 → europe.
@@ -90,6 +103,7 @@ Na samotnú navigáciu si doma cez Wi-Fi stiahni offline mapy v Google Mapách
 ```
 app/src/main/java/sk/altea/launcher/
 ├── MainActivity.kt          – HOME aktivita, povolenia, celá obrazovka
+├── SystemBars.kt            – skrývanie systémovej lišty
 ├── LauncherViewModel.kt     – stav launchera, dock, nastavenia
 ├── data/AppRepository.kt    – zoznam aplikácií, predvolené aplikácie pre dock
 ├── data/Prefs.kt            – uložené nastavenia
