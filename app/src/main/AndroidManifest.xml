@@ -11,11 +11,11 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- jas podľa slnka: zmena systémového jasu (povoľuje sa ručne v nastaveniach Androidu) -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
-    <!-- skladba z mobilu cez Wi-Fi (doplnok Polaris Addon) – iba miestna sieť, internet netreba -->
+    <!-- skladba z mobilu cez Wi-Fi (doplnok Android Addon) – iba miestna sieť, internet netreba -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <!-- po zapnutí rádia hneď spustiť spojenie s mobilom (Polaris Addon) -->
+    <!-- po zapnutí rádia hneď spustiť spojenie s mobilom (Android Addon) -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- záloha na USB kľúč bez systémového prehliadača súborov (Android 10 a starší) -->

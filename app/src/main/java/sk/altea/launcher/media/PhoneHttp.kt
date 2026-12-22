@@ -65,7 +65,7 @@ data class PhoneHttpStatus(
 )
 
 /**
- * Hlavná cesta k doplnku **Polaris Addon** (od v2.16): rádio sa pýta mobilu cez HTTP.
+ * Hlavná cesta k doplnku **Android Addon** (od v2.16): rádio sa pýta mobilu cez HTTP.
  *
  * Pri bezdrôtovom Android Auto si Wi-Fi k rádiu vyžiada aplikácia Android Auto (`WifiNetworkSpecifier`) a iné
  * aplikácie v mobile cez ňu nevedia nič poslať (ich spojenia idú mobilnými dátami). Prijať spojenie z wlan0 však

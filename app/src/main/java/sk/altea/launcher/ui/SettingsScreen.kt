@@ -743,7 +743,7 @@ private fun PhoneLinkSettings() {
     val link = sk.altea.launcher.media.PhoneLink
     val enabled by link.enabled.collectAsState()
     SwitchRow(
-        "Skladba z mobilu (Polaris Addon)",
+        "Skladba z mobilu (Android Addon)",
         "Rádio sa cez Wi-Fi pýta aplikácie v mobile, čo hrá na Spotify – keď ZLink názov neukáže. Podrž kartu hudby = diagnostika",
         enabled, link::setEnabled,
     )
@@ -773,7 +773,7 @@ private fun PhoneLinkSettings() {
         label = { Text("IP mobilu (nepovinné)") },
         supportingText = {
             Text(
-                if (valid) "Prázdne = hľadať automaticky. IP nájdeš v Polaris Addon → Rádio → Rozhrania (wlan0)."
+                if (valid) "Prázdne = hľadať automaticky. IP nájdeš v Android Addon → Rádio → Rozhrania (wlan0)."
                 else "Zadaj súkromnú IP (192.168.x.x, 10.x.x.x, 172.16–31.x.x)",
             )
         },

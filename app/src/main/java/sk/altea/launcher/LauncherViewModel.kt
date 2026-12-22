@@ -168,7 +168,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         // zapamätaj si prehrávač, ktorý hral naposledy (na pokračovanie po naštartovaní)
         media.projectionPackage = prefs.aaApp?.substringBefore('/')
         media.onPlaying = { pkg -> if (pkg != prefs.lastMediaPkg && pkg != ctx.packageName) prefs.lastMediaPkg = pkg }
-        // skladba z mobilu (Polaris Addon) – beží s procesom, aj keď je na popredí Android Auto;
+        // skladba z mobilu (Android Addon) – beží s procesom, aj keď je na popredí Android Auto;
         // stav (zapnuté/vypnuté) drží iba PhoneLink.enabled
         sk.altea.launcher.media.PhoneLink.init(ctx)
     }

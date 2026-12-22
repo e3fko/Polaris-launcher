@@ -26,7 +26,7 @@ import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Upozornenia z mobilu (od 3.0). Rádio sa ich pýta doplnku Polaris Addon tým istým smerom ako skladbu
+ * Upozornenia z mobilu (od 3.0). Rádio sa ich pýta doplnku Android Addon tým istým smerom ako skladbu
  * ([PhoneHttp] drží IP mobilu), každé [POLL_MS]. Protokol (rovnaký opis je v addone, `Protocol.kt`):
  *
  * - `GET /pair?p=<verejný kľúč hex>&m=<HMAC>&name=<rádio>` → `{"p","m","id","device"}`, 403 = zlý kód / okno zatvorené
@@ -165,7 +165,7 @@ object PhoneNotifs {
             when (r.code) {
                 200 -> Unit
                 403 -> return@withContext "Nesprávny alebo starý kód – v mobile ťukni na „Spárovať rádio“ a opíš nový kód"
-                404 -> return@withContext "Aktualizuj Polaris Addon v mobile na verziu 3.0"
+                404 -> return@withContext "Aktualizuj Android Addon v mobile na najnovšiu verziu"
                 else -> return@withContext "Mobil párovanie odmietol (${r.code})"
             }
             val j = JSONObject(r.text())
@@ -238,7 +238,7 @@ object PhoneNotifs {
             _status.value = when (code) {
                 200 -> "Odpoveď mobilu sa nedá overiť – spáruj ich znova"
                 401 -> "Mobil toto rádio nepozná – spáruj ich znova"
-                404 -> "Aktualizuj Polaris Addon v mobile na verziu 3.0"
+                404 -> "Aktualizuj Android Addon v mobile na najnovšiu verziu"
                 else -> "Mobil odpovedal chybou $code"
             }
             return false

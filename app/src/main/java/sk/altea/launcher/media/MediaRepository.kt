@@ -38,7 +38,7 @@ data class MediaState(
     val appLabel: String = "",
     /** false = hudba ide cez ZLink / Android Auto z mobilu – tlačidlá prehrávania sa skryjú. */
     val controllable: Boolean = true,
-    /** Údaje poslal doplnok Polaris Addon z mobilu (ovládanie ide späť do mobilu). */
+    /** Údaje poslal doplnok Android Addon z mobilu (ovládanie ide späť do mobilu). */
     val fromPhone: Boolean = false,
 )
 
@@ -109,7 +109,7 @@ class MediaRepository(private val context: Context) {
             runCatching { ContextCompat.registerReceiver(context, metaReceiver, f, ContextCompat.RECEIVER_EXPORTED) }
                 .onSuccess { receiverRegistered = true }
         }
-        // skladba z mobilu (Polaris Addon) – funguje aj bez prístupu k upozorneniam
+        // skladba z mobilu (Android Addon) – funguje aj bez prístupu k upozorneniam
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { sc ->
             sc.launch { PhoneLink.track.collect { publish() } }
         }
@@ -198,7 +198,7 @@ class MediaRepository(private val context: Context) {
         val pb = c?.playbackState
         val notifs = MediaNotifs.state.value
 
-        // mobil cez Polaris Addon má prednosť, keď je aktívna relácia ZLinku / Android Auto, alebo keď na rádiu
+        // mobil cez Android Addon má prednosť, keď je aktívna relácia ZLinku / Android Auto, alebo keď na rádiu
         // nehrá vlastný prehrávač s názvom skladby (FM, USB…). Skladba z HTTP /now ostáva počas výpadku KEEP_TRACK_MS (30 s).
         val phone = PhoneLink.track.value?.takeIf { !it.viaHttp || PhoneHttp.trackValid() }
         val localTitled = c != null && !isProjectionApp(pkg, projectionPackage) && metaTitle(md).isNotEmpty() &&

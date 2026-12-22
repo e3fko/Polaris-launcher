@@ -6,6 +6,9 @@ Názov a logo od v2.13 (hviezda so šípkou, `res/drawable*/ic_launcher*`); bal�
 Majiteľ komunikuje po **slovensky** – odpovedaj po slovensky, UI texty sú po slovensky.
 Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odovzdaním.
 
+> **Addon premenovaný (v3.1.1, 2026-12-22):** „Polaris Addon“ sa volá **Android Addon**, verzia 2.0 je NOVŠIA ako 3.0.
+> Protokol (`PolarisAddon` v `/ping`, `"t":"polaris"`, `polaris-notif|`) sa nemení. Nižšie ostáva historický názov.
+
 ## Technológie
 - Kotlin 2.0.21, Jetpack Compose (BOM 2024.10.01), Material 3, AGP 8.7.3, Gradle 8.9, JDK 17
 - minSdk 24, targetSdk 35, balík `sk.altea.launcher`

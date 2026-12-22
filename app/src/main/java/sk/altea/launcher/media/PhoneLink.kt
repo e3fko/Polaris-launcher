@@ -26,7 +26,7 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Skladba, ktorú poslal doplnok „Polaris Addon“ z mobilu (Spotify…). */
+/** Skladba, ktorú poslal doplnok „Android Addon“ z mobilu (Spotify…). */
 data class PhoneTrack(
     val device: String,
     val pkg: String,
@@ -61,7 +61,7 @@ data class PhoneLinkStatus(
 )
 
 /**
- * Prijímač pre mobilnú aplikáciu **Polaris Addon** (repozitár e3fko/android_auto_addon).
+ * Prijímač pre mobilnú aplikáciu **Android Addon** (repozitár e3fko/android_auto_addon).
  *
  * ZLink / Android Auto prijímač nedáva launcheru názov skladby, preto ho posiela mobil cez Wi‑Fi:
  * - TCP [TCP_PORT] – riadky JSON (UTF‑8, každá správa končí `\n`):

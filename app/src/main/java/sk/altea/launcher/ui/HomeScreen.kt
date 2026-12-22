@@ -476,7 +476,7 @@ private fun MapMessage(icon: ImageVector?, title: String, text: String, button: 
 private fun MediaCard(vm: LauncherViewModel, modifier: Modifier) {
     val st by vm.media.state.collectAsState()
     val accent = MaterialTheme.colorScheme.primary
-    // podržanie karty = diagnostika spojenia s mobilom (Polaris Addon)
+    // podržanie karty = diagnostika spojenia s mobilom (Android Addon)
     var diag by remember { mutableStateOf(false) }
     if (diag) PhoneDiagDialog(vm) { diag = false }
     Box(
@@ -613,7 +613,7 @@ private fun PhoneMediaCard(vm: LauncherViewModel, st: MediaState, onLongClick: (
 }
 
 /**
- * Stav spojenia s mobilom (Polaris Addon) – číta priamo PhoneLink / PhoneHttp (ten istý stav ako prepínač),
+ * Stav spojenia s mobilom (Android Addon) – číta priamo PhoneLink / PhoneHttp (ten istý stav ako prepínač),
  * IP rádia a mobilu, kandidáti, posledná odpoveď, chyby, štart launchera a posledný pád. Obnovuje sa živo.
  */
 @Composable

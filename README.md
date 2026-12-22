@@ -11,9 +11,9 @@ Optimalizovaný na šírku – 1024×600 aj 1280×720.
 | Offline mapa | Mapsforge mapa s polohou z GPS, tmavý režim, zoom – **bez internetu a bez SIM**; ťuknutie otvorí navigáciu |
 | Pokyny navigácie | „↱ 300 m Hlavná“ prečítané z upozornení Google Máp / Mapy.com / Waze / OsmAnd |
 | Hudba | čo práve hrá (Spotify, YouTube Music, rádio, BT audio…), obal albumu, priebeh, ◀◀ ▶/❚❚ ▶▶ |
-| Hudba z mobilu | cez ZLink / Android Auto názov skladby nechodí – pošle ho aplikácia **[Polaris Addon](https://github.com/e3fko/android_auto_addon)** v mobile cez Wi-Fi (názov, interpret, obal, minúta, ovládanie) |
+| Hudba z mobilu | cez ZLink / Android Auto názov skladby nechodí – pošle ho aplikácia **[Android Addon](https://github.com/e3fko/android_auto_addon)** v mobile cez Wi-Fi (názov, interpret, obal, minúta, ovládanie) |
 | Priblíženie podľa rýchlosti | mapa sa sama priblíži v meste a oddiali na diaľnici, stupeň pre každé pásmo sa dá nastaviť |
-| Upozornenia z mobilu | zvonček v bočnom paneli, zoznam všetkých upozornení, krátke okienko aj cez Android Auto – so zvukom z rádia – cez Polaris Addon 3.0, šifrovane a iba po spárovaní |
+| Upozornenia z mobilu | zvonček v bočnom paneli, zoznam všetkých upozornení, krátke okienko aj cez Android Auto – so zvukom z rádia – cez Android Addon 2.0, šifrovane a iba po spárovaní |
 | Záloha | raz denne na USB kľúč (5 posledných dní), aj v rádiu bez správcu súborov; obnova zo zoznamu v aplikácii |
 | Auto → Tankovanie | kniha tankovania, reálna spotreba l/100 km (plná–plná), cena za km, náklady za mesiac |
 | Auto → Pripomienky | STK, EK, PZP, diaľničná známka (dátum), olej, rozvody (km) – upozornenie na domovskej obrazovke |
@@ -70,7 +70,7 @@ rádia a Nastavenia jasne ukážu, že **nie je na USB**. Vidno tam aj presnú c
 Obnova: **Obnoviť zo zálohy** → výber zo zoznamu → potvrdenie.
 
 ## Upozornenia z mobilu
-1. V mobile Polaris Addon 3.0 → *3. Upozornenia* → **Spárovať rádio** (mobil musí byť pripojený k rádiu).
+1. V mobile Android Addon 2.0 → *3. Upozornenia* → **Spárovať rádio** (mobil musí byť pripojený k rádiu).
 2. V rádiu zvonček → **Spárovať s mobilom** → opíš 6-miestny kód. Stačí raz.
 3. Okienko cez Android Auto: Nastavenia → **Zobrazovať cez iné aplikácie** → povoliť.
 
@@ -109,8 +109,8 @@ app/src/main/java/sk/altea/launcher/
 ├── data/Prefs.kt            – uložené nastavenia
 ├── media/MediaRepository.kt – čo hrá + ovládanie (MediaSession)
 ├── media/MediaListenerService.kt
-├── media/PhoneHttp.kt       – Polaris Addon: rádio sa pýta mobilu cez HTTP :47802 (hlavná cesta)
-├── media/PhoneLink.kt       – Polaris Addon záloha (TCP 47800, UDP 47801/47802)
+├── media/PhoneHttp.kt       – Android Addon: rádio sa pýta mobilu cez HTTP :47802 (hlavná cesta)
+├── media/PhoneLink.kt       – Android Addon záloha (TCP 47800, UDP 47801/47802)
 ├── notif/                   – upozornenia z mobilu (zoznam, synchronizácia, okienko, párovanie)
 ├── data/Backup.kt, DirectBackup.kt, UsbStorage.kt – záloha na USB kľúč
 ├── location/SpeedRepository.kt – GPS rýchlosť a smer
