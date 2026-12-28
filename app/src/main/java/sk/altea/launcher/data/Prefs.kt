@@ -41,6 +41,7 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("defaultsApplied", false)
         set(v) = sp.edit().putBoolean("defaultsApplied", v).apply()
 
+    /** Názov jedinej mapy zo starších verzií – už iba na jej premenovanie (MapStore.migrate). */
     var mapName: String
         get() = sp.getString("mapName", "") ?: ""
         set(v) = sp.edit().putString("mapName", v).apply()
@@ -55,8 +56,17 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("autoZoom", v).apply()
 
     var autoZoomLevels: List<Int>
-        get() = AutoZoom.DEFAULTS.mapIndexed { i, d -> sp.getInt("autoZoom_$i", d) }
+        get() {
+            val v = AutoZoom.DEFAULTS.mapIndexed { i, d -> sp.getInt("autoZoom_$i", d) }
+            // pásmo nad 120 km/h pribudlo neskôr – nesmie byť bližšie, než čo má používateľ nastavené pod ním
+            return if (sp.contains("autoZoom_4")) v else v.dropLast(1) + minOf(v[4], v[3] - 1)
+        }
         set(v) = sp.edit().apply { v.forEachIndexed { i, z -> putInt("autoZoom_$i", z) } }.apply()
+
+    /** Mapa sa otáča podľa smeru jazdy (inak je hore sever). */
+    var rotateMap: Boolean
+        get() = sp.getBoolean("rotateMap", true)
+        set(v) = sp.edit().putBoolean("rotateMap", v).apply()
 
     var darkMap: Boolean
         get() = sp.getBoolean("darkMap", true)

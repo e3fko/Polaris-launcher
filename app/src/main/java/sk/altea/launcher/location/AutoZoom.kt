@@ -65,10 +65,10 @@ class AutoZoom {
     }
 
     companion object {
-        val LABELS = listOf("0 – 30 km/h", "31 – 60 km/h", "61 – 100 km/h", "101 km/h a viac")
-        val DEFAULTS = listOf(17, 16, 15, 14)
+        val LABELS = listOf("0 – 30 km/h", "31 – 60 km/h", "61 – 100 km/h", "101 – 120 km/h", "121 km/h a viac")
+        val DEFAULTS = listOf(17, 16, 15, 14, 13)
         /** Horné hranice pásiem; v polovici, aby 30,5 km/h (na displeji 31) už patrilo do ďalšieho. */
-        private val LIMITS = doubleArrayOf(30.5, 60.5, 100.5)
+        private val LIMITS = doubleArrayOf(30.5, 60.5, 100.5, 120.5)
         const val MARGIN_KMH = 2.0
         const val HOLD_MS = 2_500L
         const val PAUSE_MS = 15_000L

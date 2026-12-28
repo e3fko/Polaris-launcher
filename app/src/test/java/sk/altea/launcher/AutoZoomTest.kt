@@ -28,7 +28,9 @@ class AutoZoomTest {
         assertEquals(2, AutoZoom.rangeOf(60.5))
         assertEquals(2, AutoZoom.rangeOf(100.4))
         assertEquals(3, AutoZoom.rangeOf(100.5))
-        assertEquals(3, AutoZoom.rangeOf(240.0))
+        assertEquals(3, AutoZoom.rangeOf(120.4))
+        assertEquals(4, AutoZoom.rangeOf(120.5))
+        assertEquals(4, AutoZoom.rangeOf(240.0))
     }
 
     @Test fun hysteresisIsFourKmh() {
@@ -36,8 +38,9 @@ class AutoZoomTest {
         assertEquals(1, AutoZoom.nextRange(32.5, 0))
         assertEquals(1, AutoZoom.nextRange(28.5, 1))
         assertEquals(0, AutoZoom.nextRange(28.4, 1))
-        assertEquals("cez viac pásiem naraz", 3, AutoZoom.nextRange(130.0, 0))
-        assertEquals(0, AutoZoom.nextRange(0.0, 3))
+        assertEquals("cez viac pásiem naraz", 4, AutoZoom.nextRange(130.0, 0))
+        assertEquals("tempomat 120 ostáva v pásme", 3, AutoZoom.nextRange(121.0, 3))
+        assertEquals(0, AutoZoom.nextRange(0.0, 4))
     }
 
     @Test fun wholeDrive() {
@@ -47,11 +50,13 @@ class AutoZoomTest {
         assertEquals(16, shown)
         drive(80f, 10)
         assertEquals(15, shown)
-        drive(130f, 10)
+        drive(110f, 10)
         assertEquals(14, shown)
+        drive(130f, 10)
+        assertEquals(13, shown)
         val back = drive(0f, 15)
         assertEquals(17, shown)
-        assertTrue("po jednom stupni: $back", (listOf(14) + back).zipWithNext().all { (a, b) -> b - a in 0..1 })
+        assertTrue("po jednom stupni: $back", (listOf(13) + back).zipWithNext().all { (a, b) -> b - a in 0..1 })
     }
 
     @Test fun oscillationAroundBoundaryDoesNotJump() {
@@ -73,9 +78,9 @@ class AutoZoomTest {
         z.onLost()
         now += 60_000
         shown = z.step(shown, levels, now)
-        assertEquals(14, shown)
+        assertEquals(13, shown)
         // po tuneli tá istá rýchlosť – žiadne poskočenie
-        assertEquals(setOf(14), drive(125f, 5).toSet())
+        assertEquals(setOf(13), drive(125f, 5).toSet())
     }
 
     @Test fun nothingBeforeFirstSpeed() {
@@ -95,6 +100,6 @@ class AutoZoomTest {
     @Test fun changedLevelIsUsed() {
         drive(45f, 5)
         now += 2_000
-        assertEquals(17, z.step(16, listOf(17, 18, 15, 14), now))
+        assertEquals(17, z.step(16, listOf(17, 18, 15, 14, 13), now))
     }
 }

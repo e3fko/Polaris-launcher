@@ -66,7 +66,7 @@ fun SleepScreen(vm: LauncherViewModel) {
         // mapa iba keď ju má spánok „pridelenú“ – počas zmiznutia (fade-out) už nebeží (pozri MapOwner)
         if (vm.mapAvailable && vm.mapOwner == MapOwner.SLEEP) {
             OfflineMap(
-                file = vm.mapFile,
+                files = vm.mapFiles,
                 lat = gps.lat,
                 lon = gps.lon,
                 bearing = gps.bearing,

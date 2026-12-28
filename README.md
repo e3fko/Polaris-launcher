@@ -89,11 +89,16 @@ Nastavenia → **Automatické priblíženie podľa rýchlosti**, pre každé pá
 posunutí mapy automatika 15 sekúnd počká.
 
 ## Offline mapa (bez SIM karty)
-1. Na PC / mobile stiahni mapu: **https://download.mapsforge.org/maps/v5/europe/slovakia.map**
-   (Česko: `.../europe/czech-republic.map`). Ak odkaz nefunguje, choď na download.mapsforge.org → maps → v5 → europe.
-2. Súbor `slovakia.map` nahraj na USB kľúč a pripoj k rádiu.
-3. V launcheri ťukni na **Vybrať mapový súbor** (alebo Nastavenia → Offline mapa) a vyber ho.
-4. Launcher si mapu skopíruje k sebe (USB potom môžeš vytiahnuť).
+1. Na PC / mobile stiahni mapy, ktoré chceš (stačí aj jedna):
+   - Slovensko (237 MB): **https://download.mapsforge.org/maps/v5/europe/slovakia.map**
+   - Česko (606 MB): **https://download.mapsforge.org/maps/v5/europe/czech-republic.map**
+   - Poľsko (1,6 GB): **https://download.mapsforge.org/maps/v5/europe/poland.map**
+2. Súbory `.map` nahraj na USB kľúč a pripoj k rádiu. V rádiu treba voľné miesto (všetky tri spolu asi 2,5 GB).
+3. V launcheri ťukni na **Vybrať mapové súbory** (alebo Nastavenia → Offline mapa) a vyber ich – aj viac naraz (podržaním).
+4. Launcher si mapy skopíruje k sebe (USB potom môžeš vytiahnuť) a kreslí ich ako jednu. Novšia mapa tej istej krajiny
+   nahradí starú, každá sa dá v Nastaveniach odstrániť zvlášť.
+
+Mapa sa otáča podľa smeru jazdy; vypneš to v Nastaveniach → **Otáčať mapu podľa smeru jazdy** (potom je hore sever).
 
 Na samotnú navigáciu si doma cez Wi-Fi stiahni offline mapy v Google Mapách
 (Profil → Offline mapy) alebo v Mapy.com / OsmAnd – navigujú potom aj bez dát.

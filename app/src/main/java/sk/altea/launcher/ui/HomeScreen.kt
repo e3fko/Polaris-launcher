@@ -206,22 +206,22 @@ private fun MapCard(vm: LauncherViewModel, gps: GpsState, hasFix: Boolean, onImp
         when {
             vm.mapImporting -> MapMessage(
                 icon = null,
-                title = "Nahrávam mapu… ${(vm.mapImportProgress * 100).roundToInt()} %",
-                text = "Môže to trvať aj minútu. Nevypínaj rádio.",
+                title = "Nahrávam mapu ${vm.mapImportStep}… ${(vm.mapImportProgress * 100).roundToInt()} %",
+                text = "Môže to trvať aj niekoľko minút. Nevypínaj rádio.",
                 button = null, onClick = {},
             )
             !vm.mapAvailable -> MapMessage(
                 icon = Icons.Rounded.Map,
                 title = "Offline mapa nie je nahratá",
-                text = "Stiahni mapu Slovenska (.map) z download.mapsforge.org, " +
-                    "nahraj ju na USB kľúč a vyber ju tu. Mapa potom funguje bez internetu.",
-                button = "Vybrať mapový súbor", onClick = onImportMap,
+                text = "Stiahni mapy Slovenska, Česka a Poľska (.map) z download.mapsforge.org, " +
+                    "nahraj ich na USB kľúč a vyber ich tu (aj naraz). Potom fungujú bez internetu.",
+                button = "Vybrať mapové súbory", onClick = onImportMap,
             )
             else -> {
                 // počas spánku beží iba obrysová mapa – dve mapy naraz si miešali dlaždice (pozri MapOwner)
                 if (vm.mapOwner == MapOwner.MAIN) key(vm.mapVersion) {
                     OfflineMap(
-                        file = vm.mapFile,
+                        files = vm.mapFiles,
                         lat = gps.lat,
                         lon = gps.lon,
                         bearing = gps.bearing,
@@ -234,6 +234,7 @@ private fun MapCard(vm: LauncherViewModel, gps: GpsState, hasFix: Boolean, onImp
                         modifier = Modifier.fillMaxSize(),
                         layers = vm.mapLayers,
                         home = vm.home,
+                        heading = if (vm.rotateMap) vm.mapHeading else null,
                     )
                 }
                 // po 15 s bez dotyku sa mapa vráti na polohu
@@ -340,10 +341,10 @@ private fun HomeChip(vm: LauncherViewModel, gps: GpsState) {
             Text("asi $km km po cestách", fontSize = 13.sp, color = Palette.TextSecondary)
         }
         Spacer(Modifier.width(10.dp))
-        // smer domov (mapa je otočená na sever)
+        // smer domov vzhľadom na otočenie mapy
         Icon(
             Icons.Rounded.Navigation, "Smer domov", tint = HomeGreen,
-            modifier = Modifier.size(22.dp).rotate(est.bearing),
+            modifier = Modifier.size(22.dp).rotate(est.bearing - vm.mapHeading),
         )
     }
 }

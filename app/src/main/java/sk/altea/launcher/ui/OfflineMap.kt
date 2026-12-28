@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -27,11 +28,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.mapsforge.core.model.LatLong
+import org.mapsforge.core.model.Rotation
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
 import org.mapsforge.map.android.util.AndroidUtil
 import org.mapsforge.map.android.view.MapView
+import org.mapsforge.map.datastore.MapDataStore
+import org.mapsforge.map.datastore.MultiMapDataStore
 import org.mapsforge.map.layer.cache.InMemoryTileCache
 import org.mapsforge.map.layer.cache.TileCache
+import org.mapsforge.map.layer.labels.LabelLayer
 import org.mapsforge.map.layer.overlay.Marker
 import org.mapsforge.map.layer.renderer.TileRendererLayer
 import org.mapsforge.map.model.common.Observer
@@ -39,12 +44,13 @@ import org.mapsforge.map.reader.MapFile
 import org.mapsforge.map.rendertheme.ExternalRenderTheme
 import sk.altea.launcher.ui.theme.Palette
 import java.io.File
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private class MapHolder(
     val view: MapView,
     val cache: TileCache,
-    val store: MapFile,
+    val store: MapDataStore,
     val marker: Marker,
     val markerBitmaps: HashMap<Int, org.mapsforge.core.graphics.Bitmap>,
     val layer: TileRendererLayer,
@@ -53,6 +59,8 @@ private class MapHolder(
     /** Značka domova (pod šípkou polohy). */
     val homeMarker: Marker,
     val zoom: ZoomTracker,
+    /** O koľko stupňov je mapa otočená (−smer jazdy); po zmene veľkosti sa použije znova. */
+    var degrees: Float = 0f,
 )
 
 /** Naposledy známe priblíženie – odlíši gesto používateľa od zmeny, ktorú si vyžiadal launcher. Iba hlavné vlákno. */
@@ -63,10 +71,12 @@ private class ZoomTracker(var known: Int)
  * - posúvanie prstom, priblíženie dvoma prstami / dvojklikom
  * - [follow] = true -> stred mapy sleduje polohu z GPS
  * - šípka polohy je vrstva priamo v mape
+ * - [files] = mapy krajín, kreslia sa ako jedna
+ * - [heading] = smer, ktorý má byť hore (mapa sa otáča); null = hore je stále sever
  */
 @Composable
 fun OfflineMap(
-    file: File,
+    files: List<File>,
     lat: Double?,
     lon: Double?,
     bearing: Float?,
@@ -80,15 +90,17 @@ fun OfflineMap(
     outline: Boolean = false,
     layers: Set<String> = DEFAULT_MAP_LAYERS,
     home: Pair<Double, Double>? = null,
+    heading: Float? = null,
 ) {
     val context = LocalContext.current
     val currentOnUserMove by rememberUpdatedState(onUserMove)
     val currentOnZoom by rememberUpdatedState(onZoomChanged)
 
-    val result = remember(file, outline) {
+    val rotating = heading != null
+    val result = remember(files, outline, rotating) {
         runCatching {
             createHolder(
-                context, file, outline, layers,
+                context, files, outline, rotating, layers,
                 onUserMove = { currentOnUserMove() },
                 onZoom = { currentOnZoom(it) },
             )
@@ -115,62 +127,70 @@ fun OfflineMap(
         }
     }
 
-    AndroidView(
-        factory = { holder.view },
-        modifier = modifier.clipToBounds(), // mapa kreslí s presahom – orež na svoju plochu
-        update = { v ->
-            if (lat != null && lon != null) {
-                val pos = LatLong(lat, lon)
-                if (follow) v.setCenter(pos)
-                // šípka polohy (bitmapy sú v cache podľa smeru po 10°)
-                val bucket = (((bearing ?: 0f) % 360f + 360f) % 360f / 10f).roundToInt() % 36
-                val key = bucket * 4 + (if (hasFix) 1 else 0) + (if (dark) 2 else 0)
-                val bmp = holder.markerBitmaps.getOrPut(key) { markerBitmap(v.context, bucket * 10f, hasFix, dark) }
-                if (holder.marker.bitmap !== bmp) {
-                    // Marker.setBitmap uvoľní (recykluje) predchádzajúci obrázok – obrázky si držíme
-                    // v cache, preto im navyšujeme počítadlo referencií, aby sa nikdy nezmazali.
-                    bmp.incrementRefCount()
-                    holder.marker.bitmap = bmp
+    // nová mapa = nový View; bez key by AndroidView ďalej ukazoval starý, už zničený (prázdna mapa po prepnutí otáčania)
+    key(holder) {
+        AndroidView(
+            factory = { holder.view },
+            modifier = modifier.clipToBounds(), // mapa kreslí s presahom – orež na svoju plochu
+            update = { v ->
+                if (lat != null && lon != null) {
+                    val pos = LatLong(lat, lon)
+                    if (follow) v.setCenter(pos)
+                    if (heading != null && holder.degrees != -heading) {
+                        holder.degrees = -heading
+                        rotateMap(holder)
+                    }
+                    // šípka polohy (bitmapy sú v cache podľa smeru na displeji po 10°; značky ostávajú vzpriamené aj na otočenej mape)
+                    val bucket = ((((bearing ?: 0f) + holder.degrees) % 360f + 360f) % 360f / 10f).roundToInt() % 36
+                    val key = bucket * 4 + (if (hasFix) 1 else 0) + (if (dark) 2 else 0)
+                    val bmp = holder.markerBitmaps.getOrPut(key) { markerBitmap(v.context, bucket * 10f, hasFix, dark) }
+                    if (holder.marker.bitmap !== bmp) {
+                        // Marker.setBitmap uvoľní (recykluje) predchádzajúci obrázok – obrázky si držíme
+                        // v cache, preto im navyšujeme počítadlo referencií, aby sa nikdy nezmazali.
+                        bmp.incrementRefCount()
+                        holder.marker.bitmap = bmp
+                    }
+                    holder.marker.latLong = pos
+                    holder.marker.isVisible = true
+                    holder.marker.requestRedraw()
                 }
-                holder.marker.latLong = pos
-                holder.marker.isVisible = true
-                holder.marker.requestRedraw()
-            }
-            // domček na mieste domova (pri tmavej mape vopred „od-invertovaný“ ako šípka)
-            if (home != null) {
-                val hb = holder.markerBitmaps.getOrPut(HOME_KEY + if (dark) 1 else 0) { homeBitmap(v.context, dark) }
-                if (holder.homeMarker.bitmap !== hb) {
-                    hb.incrementRefCount()
-                    holder.homeMarker.bitmap = hb
+                // domček na mieste domova (pri tmavej mape vopred „od-invertovaný“ ako šípka)
+                if (home != null) {
+                    val hb = holder.markerBitmaps.getOrPut(HOME_KEY + if (dark) 1 else 0) { homeBitmap(v.context, dark) }
+                    if (holder.homeMarker.bitmap !== hb) {
+                        hb.incrementRefCount()
+                        holder.homeMarker.bitmap = hb
+                    }
+                    holder.homeMarker.latLong = LatLong(home.first, home.second)
                 }
-                holder.homeMarker.latLong = LatLong(home.first, home.second)
-            }
-            if (holder.homeMarker.isVisible != (home != null)) {
-                holder.homeMarker.isVisible = home != null
-                holder.homeMarker.requestRedraw()
-            }
-            if (v.model.mapViewPosition.zoomLevel.toInt() != zoom) {
-                holder.zoom.known = zoom
-                v.setZoomLevel(zoom.toByte()) // Mapsforge ho animuje 250 ms okolo stredu
-            }
-            // zmena „Čo zobrazovať na mape“ -> nová téma na tej istej vrstve, staré dlaždice preč
-            if (holder.layers != null && holder.layers != layers) {
-                holder.layers = layers
-                holder.layer.renderThemeFuture?.decrementRefCount()
-                holder.layer.setXmlRenderTheme(AlteaMapTheme(layers))
-                holder.cache.purge()
-                holder.layer.requestRedraw()
-            }
-            applyDarkFilter(v, dark)
-        },
-    )
+                if (holder.homeMarker.isVisible != (home != null)) {
+                    holder.homeMarker.isVisible = home != null
+                    holder.homeMarker.requestRedraw()
+                }
+                if (v.model.mapViewPosition.zoomLevel.toInt() != zoom) {
+                    holder.zoom.known = zoom
+                    v.setZoomLevel(zoom.toByte()) // Mapsforge ho animuje 250 ms okolo stredu
+                }
+                // zmena „Čo zobrazovať na mape“ -> nová téma na tej istej vrstve, staré dlaždice preč
+                if (holder.layers != null && holder.layers != layers) {
+                    holder.layers = layers
+                    holder.layer.renderThemeFuture?.decrementRefCount()
+                    holder.layer.setXmlRenderTheme(AlteaMapTheme(layers))
+                    holder.cache.purge()
+                    holder.layer.requestRedraw()
+                }
+                applyDarkFilter(v, dark)
+            },
+        )
+    }
 }
 
 @SuppressLint("ClickableViewAccessibility")
 private fun createHolder(
     context: Context,
-    file: File,
+    files: List<File>,
     outline: Boolean,
+    rotating: Boolean,
     layers: Set<String>,
     onUserMove: () -> Unit,
     onZoom: (Int) -> Unit,
@@ -187,23 +207,26 @@ private fun createHolder(
         runCatching { File(dir, "altea_map").deleteRecursively(); File(dir, "altea_map_outline").deleteRecursively() }
     }
     // Cache dlaždíc iba v pamäti (AndroidUtil.createTileCache by pridal aj diskovú úroveň).
-    val cache = InMemoryTileCache(
-        AndroidUtil.getMinimumCacheSize(
-            context,
-            view.model.displayModel.tileSize,
-            view.model.frameBufferModel.overdrawFactor,
-            1f,
-        )
-    )
-    val store = MapFile(file)
+    val tileSize = view.model.displayModel.tileSize
+    val overdraw = view.model.frameBufferModel.overdrawFactor
+    var cacheSize = AndroidUtil.getMinimumCacheSize(context, tileSize, overdraw, 1f)
+    if (rotating) {
+        // otočená mapa zaberá viac dlaždíc (najviac štvorec so stranou = uhlopriečka); s malou cache by sa kreslili dokola
+        val dm = context.resources.displayMetrics
+        val diagonal = hypot(dm.widthPixels.toFloat(), dm.heightPixels.toFloat()).toInt()
+        cacheSize = maxOf(cacheSize, AndroidUtil.getMinimumCacheSize(tileSize, overdraw, diagonal, diagonal))
+    }
+    val cache = InMemoryTileCache(cacheSize)
+    val store = openMaps(files)
     // Mapsforge recykluje bitmapy dlaždíc cez JEDEN statický pool (podľa veľkosti dlaždice a priehľadnosti).
     // Obrysová mapa má priehľadné dlaždice (ARGB), hlavná nepriehľadné (RGB 565) -> každá mapa má vlastný pool
     // a dlaždica jednej mapy sa nikdy nemôže objaviť v druhej (pôvodná príčina miešania farebných a obrysových dlaždíc).
     val layer = TileRendererLayer(
         cache, store, view.model.mapViewPosition,
         /* isTransparent = */ outline,
-        /* renderLabels = */ true,
-        /* cacheLabels = */ false,
+        // na otáčanej mape kreslí popisy samostatná LabelLayer, inak by sa názvy otočili hore nohami spolu s dlaždicou
+        /* renderLabels = */ !rotating,
+        /* cacheLabels = */ rotating,
         AndroidGraphicFactory.INSTANCE,
     )
     if (outline) {
@@ -215,6 +238,7 @@ private fun createHolder(
         layer.setXmlRenderTheme(AlteaMapTheme(layers)) // téma pre jazdu autom (MOTORIDER) so zvolenými detailmi
     }
     view.layerManager.layers.add(layer)
+    if (rotating) view.layerManager.layers.add(LabelLayer(AndroidGraphicFactory.INSTANCE, layer.labelStore))
 
     val bitmaps = HashMap<Int, org.mapsforge.core.graphics.Bitmap>()
 
@@ -262,7 +286,29 @@ private fun createHolder(
         }
     })
 
-    return MapHolder(view, cache, store, marker, bitmaps, layer, if (outline) null else layers, homeMarker, tracker)
+    val holder = MapHolder(view, cache, store, marker, bitmaps, layer, if (outline) null else layers, homeMarker, tracker)
+    // stred otáčania závisí od veľkosti mapy
+    view.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+        if (r - l != or - ol || b - t != ob - ot) rotateMap(holder)
+    }
+    return holder
+}
+
+/** Všetky nahraté krajiny ako jedna mapa. Poškodený súbor sa preskočí, chyba je až keď sa neotvorí žiadny. */
+private fun openMaps(files: List<File>): MapDataStore {
+    val opened = files.map { f -> runCatching { MapFile(f) } }
+    val maps = opened.mapNotNull { it.getOrNull() }
+    if (maps.isEmpty()) throw opened.firstNotNullOfOrNull { it.exceptionOrNull() } ?: IllegalStateException("žiadna mapa")
+    if (maps.size == 1) return maps[0]
+    return MultiMapDataStore(MultiMapDataStore.DataPolicy.RETURN_ALL).apply {
+        maps.forEach { addMapDataStore(it, false, false) }
+    }
+}
+
+private fun rotateMap(h: MapHolder) {
+    val v = h.view
+    if (v.width == 0 || v.height == 0) return // otočí sa po rozložení
+    v.rotate(Rotation(h.degrees, v.width * 0.5f, v.height * 0.5f))
 }
 
 /** Modrý kruh s bielou šípkou otočenou podľa smeru jazdy. */

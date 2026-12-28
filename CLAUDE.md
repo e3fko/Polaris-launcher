@@ -47,7 +47,14 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   `SettingsScreen`, `AppDrawer` (+ `AppPickerDialog`), `LauncherRoot`, `theme/Theme.kt`
 
 ## Dôležité detaily / pasce
-- Mapový súbor sa kopíruje do `files/maps/current.map` (import cez systémový prehliadač súborov).
+- **Mapy krajín (v3.2):** `data/MapStore.kt` – každá krajina je `files/maps/<slovakia|czech-republic|poland|…>.map`, výber viacerých
+  naraz (`OpenMultipleDocuments`), starý `current.map` sa pri štarte premenuje podľa Prefs `mapName`. `OfflineMap` ich spája cez
+  `MultiMapDataStore(RETURN_ALL)`; poškodený súbor sa preskočí.
+- **Otáčanie mapy (v3.2):** `location/MapHeading.kt` (zmeny < 3° sa ignorujú), VM `mapHeading`, Prefs `rotateMap`. Počas ručného
+  posunu, státia a bez signálu otočenie ostáva. Pri otáčaní kreslí popisy samostatná `LabelLayer` (inak by boli hore nohami) a
+  cache dlaždíc je väčšia. Značky sú „billboard“ – uhol šípky = smer jazdy + otočenie mapy. Spánková mapa sa neotáča.
+- **Priblíženie nad 120 km/h (v3.2):** piate pásmo `AutoZoom`, Prefs `autoZoom_4` (kým nie je uložené: najviac stupeň pod `autoZoom_3`).
+- Jazda na skutočnom tablete: poloha s rýchlosťou a smerom sa dá podstrčiť iba testovacou appkou (`addTestProvider`), `cmd location` smer nevie.
   Mapa Slovenska: https://download.mapsforge.org/maps/v5/europe/slovakia.map
 - Tmavá mapa = ColorMatrix filter (inverzia jasu + otočenie odtieňa) na hardware vrstve MapView;
   šípka polohy (Mapsforge `Marker`) je preto vopred „od-invertovaná“ (`inversePaint`).
@@ -197,6 +204,8 @@ Chce kompletné, funkčné riešenia (nie útržky) a vždy otestované pred odo
   `adb shell cmd location set-location-enabled false` (API 30+). Rýchlosť: `geo fix lon lat alt sats m/s`.
 
 ## Overené / otvorené
+- v3.2 (2026-12-28): overené na tablete Lenovo TB336FU (Android 16) so simulovanou jazdou – 3 mapy naraz (trojmedzie pri Čiernom), hranica na D2,
+  otáčanie, posun, prepínač, 110/130 km/h, spánok. **V aute neoverené** (výkon rádia pri otáčaní).
 - v3.1 (2026-12-21, Addon netreba meniť): overené v emulátore Android 10 – lišta (potiahnutie, dialóg, klávesnica, roleta, okienko, iná
   aplikácia), jazda 0→45→80→130→0, ručná pauza, strata GPS, zvuk (popredie, pozadie, hudba, hovor, oba kanály), reštart, záloha/obnova.
   **V aute neoverené** (lišta firmvéru, počuteľnosť kanála, stíšenie cez ZLink).

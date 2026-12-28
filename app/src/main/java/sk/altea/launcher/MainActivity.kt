@@ -40,13 +40,13 @@ class MainActivity : ComponentActivity() {
             vm.onLocationPermissionChanged()
         }
 
-    /** Výber .map súboru – systémový prehliadač súborov (USB, Stiahnuté…). */
+    /** Výber .map súborov (aj viac naraz) – systémový prehliadač súborov (USB, Stiahnuté…). */
     private val mapPicker =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importMap(it) } }
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { vm.importMaps(it) }
 
     /** Záloha pre rádiá bez systémového prehliadača dokumentov. */
     private val mapPickerFallback =
-        registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { vm.importMap(it) } }
+        registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { vm.importMaps(it) }
 
     /** Uloženie knihy jázd ako CSV. */
     private val tripExport =
