@@ -78,6 +78,7 @@ fun SleepScreen(vm: LauncherViewModel) {
                 onZoomChanged = {},
                 modifier = Modifier.fillMaxSize(),
                 outline = true,
+                heading = if (vm.rotateMap) vm.mapHeading else null,
             )
             // 2) stlmenie celej mapy + tmavý prechod pod hodinami
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))

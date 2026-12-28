@@ -9,6 +9,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.BitmapDrawable
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -27,8 +29,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import org.mapsforge.core.model.LatLong
 import org.mapsforge.core.model.Rotation
+import org.mapsforge.core.util.MercatorProjection
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
 import org.mapsforge.map.android.util.AndroidUtil
 import org.mapsforge.map.android.view.MapView
@@ -42,8 +46,12 @@ import org.mapsforge.map.layer.renderer.TileRendererLayer
 import org.mapsforge.map.model.common.Observer
 import org.mapsforge.map.reader.MapFile
 import org.mapsforge.map.rendertheme.ExternalRenderTheme
+import sk.altea.launcher.location.MapGlide
+import sk.altea.launcher.location.MapHeading
 import sk.altea.launcher.ui.theme.Palette
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -61,6 +69,11 @@ private class MapHolder(
     val zoom: ZoomTracker,
     /** O koľko stupňov je mapa otočená (−smer jazdy); po zmene veľkosti sa použije znova. */
     var degrees: Float = 0f,
+    /** Plynulý presun medzi polohami z GPS. */
+    val glide: MapGlide = MapGlide(),
+    var follow: Boolean = true,
+    var hasFix: Boolean = false,
+    var dark: Boolean = false,
 )
 
 /** Naposledy známe priblíženie – odlíši gesto používateľa od zmeny, ktorú si vyžiadal launcher. Iba hlavné vlákno. */
@@ -127,33 +140,25 @@ fun OfflineMap(
         }
     }
 
+    // nová poloha: mapa sa k nej plynulo presunie (krátka slučka, po dobehnutí nič nebeží)
+    LaunchedEffect(holder, lat, lon, bearing, heading) {
+        if (lat == null || lon == null) return@LaunchedEffect
+        val glide = holder.glide
+        glide.target(lat, lon, heading ?: 0f, bearing ?: 0f, SystemClock.elapsedRealtime())
+        while (true) {
+            val moving = glide.step(SystemClock.elapsedRealtime())
+            showPosition(holder)
+            if (!moving) break
+            delay(GLIDE_FRAME_MS)
+        }
+    }
+
     // nová mapa = nový View; bez key by AndroidView ďalej ukazoval starý, už zničený (prázdna mapa po prepnutí otáčania)
     key(holder) {
         AndroidView(
             factory = { holder.view },
             modifier = modifier.clipToBounds(), // mapa kreslí s presahom – orež na svoju plochu
             update = { v ->
-                if (lat != null && lon != null) {
-                    val pos = LatLong(lat, lon)
-                    if (follow) v.setCenter(pos)
-                    if (heading != null && holder.degrees != -heading) {
-                        holder.degrees = -heading
-                        rotateMap(holder)
-                    }
-                    // šípka polohy (bitmapy sú v cache podľa smeru na displeji po 10°; značky ostávajú vzpriamené aj na otočenej mape)
-                    val bucket = ((((bearing ?: 0f) + holder.degrees) % 360f + 360f) % 360f / 10f).roundToInt() % 36
-                    val key = bucket * 4 + (if (hasFix) 1 else 0) + (if (dark) 2 else 0)
-                    val bmp = holder.markerBitmaps.getOrPut(key) { markerBitmap(v.context, bucket * 10f, hasFix, dark) }
-                    if (holder.marker.bitmap !== bmp) {
-                        // Marker.setBitmap uvoľní (recykluje) predchádzajúci obrázok – obrázky si držíme
-                        // v cache, preto im navyšujeme počítadlo referencií, aby sa nikdy nezmazali.
-                        bmp.incrementRefCount()
-                        holder.marker.bitmap = bmp
-                    }
-                    holder.marker.latLong = pos
-                    holder.marker.isVisible = true
-                    holder.marker.requestRedraw()
-                }
                 // domček na mieste domova (pri tmavej mape vopred „od-invertovaný“ ako šípka)
                 if (home != null) {
                     val hb = holder.markerBitmaps.getOrPut(HOME_KEY + if (dark) 1 else 0) { homeBitmap(v.context, dark) }
@@ -171,6 +176,10 @@ fun OfflineMap(
                     holder.zoom.known = zoom
                     v.setZoomLevel(zoom.toByte()) // Mapsforge ho animuje 250 ms okolo stredu
                 }
+                holder.follow = follow
+                holder.hasFix = hasFix
+                holder.dark = dark
+                showPosition(holder)
                 // zmena „Čo zobrazovať na mape“ -> nová téma na tej istej vrstve, staré dlaždice preč
                 if (holder.layers != null && holder.layers != layers) {
                     holder.layers = layers
@@ -302,6 +311,57 @@ private fun openMaps(files: List<File>): MapDataStore {
     if (maps.size == 1) return maps[0]
     return MultiMapDataStore(MultiMapDataStore.DataPolicy.RETURN_ALL).apply {
         maps.forEach { addMapDataStore(it, false, false) }
+    }
+}
+
+/** Mapsforge skladá mapu najviac raz za 30 ms, častejšie to nemá zmysel. */
+private const val GLIDE_FRAME_MS = 33L
+
+/** Menšie pootočenie nevidno, ale celá mapa by sa kvôli nemu skladala znova. */
+private const val MIN_TURN = 0.4f
+
+/** Ukáže polohu z [MapHolder.glide]: stred mapy, otočenie a šípku. Keď sa nič viditeľné nezmenilo, nekreslí sa. */
+private fun showPosition(h: MapHolder) {
+    val g = h.glide
+    if (!g.ready) return
+    val v = h.view
+    var changed = false
+
+    // Dlaždice sa kreslia na celé pixely, menší posun nevidno. Mapsforge stred mapy zaokrúhľuje, ale značku odsekáva;
+    // štvrť pixela navyše dá obom ten istý pixel, inak by sa šípka počas pohybu triasla.
+    val size = MercatorProjection.getMapSize(v.model.mapViewPosition.zoomLevel, v.model.displayModel.tileSize)
+    val x = floor(MercatorProjection.longitudeToPixelX(g.lon, size))
+    val y = floor(MercatorProjection.latitudeToPixelY(g.lat, size))
+    fun shows(p: LatLong) = floor(MercatorProjection.longitudeToPixelX(p.longitude, size)) == x &&
+        floor(MercatorProjection.latitudeToPixelY(p.latitude, size)) == y
+    val pos = LatLong(
+        MercatorProjection.pixelYToLatitude(y + 0.25, size),
+        MercatorProjection.pixelXToLongitude(x + 0.25, size),
+    )
+    if (!h.marker.isVisible || !shows(h.marker.latLong)) {
+        h.marker.latLong = pos
+        changed = true
+    }
+    if (h.follow && !shows(v.model.mapViewPosition.center)) v.setCenter(pos)
+    if (abs(MapHeading.diff(h.degrees, -g.heading)) >= MIN_TURN) {
+        h.degrees = -g.heading
+        rotateMap(h)
+    }
+
+    // šípka polohy (bitmapy sú v cache podľa smeru na displeji po 10°; značky ostávajú vzpriamené aj na otočenej mape)
+    val bucket = (((g.bearing + h.degrees) % 360f + 360f) % 360f / 10f).roundToInt() % 36
+    val key = bucket * 4 + (if (h.hasFix) 1 else 0) + (if (h.dark) 2 else 0)
+    val bmp = h.markerBitmaps.getOrPut(key) { markerBitmap(v.context, bucket * 10f, h.hasFix, h.dark) }
+    if (h.marker.bitmap !== bmp) {
+        // Marker.setBitmap uvoľní (recykluje) predchádzajúci obrázok – obrázky si držíme
+        // v cache, preto im navyšujeme počítadlo referencií, aby sa nikdy nezmazali.
+        bmp.incrementRefCount()
+        h.marker.bitmap = bmp
+        changed = true
+    }
+    if (changed) {
+        h.marker.isVisible = true
+        h.marker.requestRedraw()
     }
 }
 

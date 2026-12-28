@@ -12,8 +12,8 @@ android {
         applicationId = "sk.altea.launcher"
         minSdk = 24          // Android 7.0+ (väčšina čínskych rádií)
         targetSdk = 35
-        versionCode = 27
-        versionName = "3.2"
+        versionCode = 28
+        versionName = "3.3"
     }
 
     // Stály podpisový kľúč: na GitHube zo Secrets (premenné prostredia), lokálne ~/.android/debug.keystore.

@@ -364,6 +364,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun goSleep() {
         pickerSlot = null
+        recenterMap() // po ručnom posune by sa inak spánková mapa neotáčala
         screen = Screen.SLEEP
     }
 
